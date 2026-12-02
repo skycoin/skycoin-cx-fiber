@@ -27,7 +27,7 @@ func PostfixExpressionArray(prgrm *ast.CXProgram, prevExprs []ast.CXExpression, 
 	var elt *ast.CXArgument
 
 	prevExpressionIdx := prevExprs[len(prevExprs)-1].Index
-	prevExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[prevExpressionIdx].Operator)
+	prevExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[prevExpressionIdx].Callee)
 	prevExprCXLine, _ := prgrm.PreviousCXLineGet(prevExprs, len(prevExprs)-1)
 
 	if prevExpressionOperator != nil && len(prgrm.CXAtomicOps[prevExpressionIdx].OutputsGet(prgrm)) == 0 {
@@ -190,7 +190,7 @@ func PostfixExpressionArray(prgrm *ast.CXProgram, prevExprs []ast.CXExpression, 
 	}
 
 	postExpressionIdx := postExprs[len(postExprs)-1].Index
-	postExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[postExpressionIdx].Operator)
+	postExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[postExpressionIdx].Callee)
 	postExpressionOperatorOutputs := postExpressionOperator.OutputsGet(prgrm)
 
 	if prevExpressionOutputArg != nil && len(prevExpressionOutputArg.Fields) > 0 {
@@ -361,7 +361,7 @@ func PostfixExpressionNative(prgrm *ast.CXProgram, typeCode valuetypes.Code, opS
 	}
 	expression.Package = ast.CXPackageIndex(pkg.Index)
 	if !ok {
-		expression.Operator = invalidFunctionIndex(prgrm, expression.Package, prgrm.CXProgramNameIntern(opName))
+		expression.Callee = invalidFunctionIndex(prgrm, expression.Package, prgrm.CXProgramNameIntern(opName))
 	}
 	// OBJMODEL: state.CXExpressionMng (manager storage) or []CXExpressionGid, phase 4 #346.
 	// Now a slice of objects, site S1147.
@@ -385,7 +385,7 @@ func PostfixExpressionEmptyFunCall(prgrm *ast.CXProgram, prevExprs []ast.CXExpre
 		return nil
 	}
 
-	prevExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prevExpression.Operator)
+	prevExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prevExpression.Callee)
 
 	var firstPrevExpressionIdx int
 	for i := 0; i < len(prevExprs); i++ {
@@ -423,7 +423,7 @@ func PostfixExpressionEmptyFunCall(prgrm *ast.CXProgram, prevExprs []ast.CXExpre
 			}
 			prgrm.CXAtomicOps[firstPrevExpressionIdx].Outputs = nil
 			opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, native.NativeNameEntryCode))
-			prgrm.CXAtomicOps[firstPrevExpressionIdx].Operator = opIdx
+			prgrm.CXAtomicOps[firstPrevExpressionIdx].Callee = opIdx
 		}
 
 		prgrm.CXAtomicOps[firstPrevExpressionIdx].Inputs = nil
@@ -453,7 +453,7 @@ func PostfixExpressionFunCall(prgrm *ast.CXProgram, prevExprs []ast.CXExpression
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return nil
 	}
-	lastPrevExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(lastPrevExpression.Operator)
+	lastPrevExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(lastPrevExpression.Callee)
 
 	firstPrevExpressionIdx := prevExprs[0].Index
 
@@ -489,7 +489,7 @@ func PostfixExpressionFunCall(prgrm *ast.CXProgram, prevExprs []ast.CXExpression
 			}
 			prgrm.CXAtomicOps[firstPrevExpressionIdx].Outputs = nil
 			opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, native.NativeNameEntryCode))
-			prgrm.CXAtomicOps[firstPrevExpressionIdx].Operator = opIdx
+			prgrm.CXAtomicOps[firstPrevExpressionIdx].Callee = opIdx
 		}
 
 		prgrm.CXAtomicOps[firstPrevExpressionIdx].Inputs = nil
@@ -570,7 +570,7 @@ func PostfixExpressionField(prgrm *ast.CXProgram, prevExprs []ast.CXExpression, 
 	lastExpr := prevExprs[len(prevExprs)-1]
 
 	lastExpressionIdx := lastExpr.Index
-	lastExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastExpressionIdx].Operator)
+	lastExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastExpressionIdx].Callee)
 
 	lastExprCXLine, _ := prgrm.PreviousCXLineGet(prevExprs, len(prevExprs)-1)
 
@@ -938,7 +938,7 @@ func MethodCallStatement(prgrm *ast.CXProgram, exprs []ast.CXExpression) []ast.C
 	}
 	readOp := &prgrm.CXAtomicOps[exprs[len(exprs)-1].Index]
 	callOp := &prgrm.CXAtomicOps[exprs[len(exprs)-2].Index]
-	if prgrm.CxIrState.CxIrStateFunctionGetOrNil(readOp.Operator) != nil || len(callOp.OutputsGet(prgrm)) != 1 || len(readOp.OutputsGet(prgrm)) != 1 {
+	if prgrm.CxIrState.CxIrStateFunctionGetOrNil(readOp.Callee) != nil || len(callOp.OutputsGet(prgrm)) != 1 || len(readOp.OutputsGet(prgrm)) != 1 {
 		return exprs
 	}
 	resultTypeSig := prgrm.CXTypeSignatureFromArrayGet(callOp.OutputsGet(prgrm)[0])
@@ -1049,7 +1049,7 @@ func postfixFieldInvalidate(prgrm *ast.CXProgram, prevExprs []ast.CXExpression, 
 	expression := &prgrm.CXAtomicOps[lastExpressionIdx]
 	expression.Outputs = nil
 	expression.Inputs = nil
-	expression.Operator = invalidFunctionIndex(prgrm, expression.Package, prgrm.CXProgramNameIntern(name))
+	expression.Callee = invalidFunctionIndex(prgrm, expression.Package, prgrm.CXProgramNameIntern(name))
 	return prevExprs
 }
 

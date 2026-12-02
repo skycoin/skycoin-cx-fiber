@@ -150,8 +150,8 @@ func (check *serializeReferenceCheck) functionCheck(fn *CXFunction) {
 	check.packageIndex(int64(fn.Package))
 	check.ownedStructCheck(fn.Inputs)
 	check.ownedStructCheck(fn.Outputs)
-	if fn.LineCount < 0 || fn.LineCount > len(fn.Expressions) {
-		check.fail(serializeNameReferenceLineCount, int64(fn.LineCount), len(fn.Expressions))
+	if fn.ExpressionCount < 0 || fn.ExpressionCount > len(fn.Expressions) {
+		check.fail(serializeNameReferenceLineCount, int64(fn.ExpressionCount), len(fn.Expressions))
 	}
 	for i := range fn.Expressions {
 		check.expressionCheck(&fn.Expressions[i])
@@ -168,8 +168,8 @@ func (check *serializeReferenceCheck) expressionCheck(expression *CXExpression) 
 }
 
 func (check *serializeReferenceCheck) atomicOperatorCheck(operator *CXAtomicOperator) {
-	if operator.Operator != CXFunctionGidNil {
-		check.functionGid(operator.Operator)
+	if operator.Callee != CXFunctionGidNil {
+		check.functionGid(operator.Callee)
 	}
 	check.ownedStructCheck(operator.Inputs)
 	check.ownedStructCheck(operator.Outputs)

@@ -90,7 +90,7 @@ func assert(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) (
 // fmt.Printf did. It appends to the format buffer, so it builds no string.
 func assertFailurePrint(prgrm *ast.CXProgram, message []byte) {
 	call := prgrm.CurrentCallGet()
-	cxLine, _ := prgrm.PreviousCXLineGet(prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Operator).Expressions, call.Line)
+	cxLine, _ := prgrm.PreviousCXLineGet(prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Function).Expressions, call.ExpressionIndex)
 	line := append(formatBuffer(prgrm), prgrm.CXProgramSourceFileBytes(cxLine.FileName)...)
 	line = append(line, ": "...)
 	line = strconv.AppendInt(line, int64(cxLine.LineNumber), 10)

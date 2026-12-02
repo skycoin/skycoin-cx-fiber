@@ -275,7 +275,7 @@ func ShortAssignment(prgrm *ast.CXProgram, expr *ast.CXExpression, exprCXLine *a
 
 	fromExpressionIdx := fromExprs[len(fromExprs)-1].Index
 
-	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Operator)
+	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Callee)
 
 	// A side without a value, such as an identifier that does not exist.
 	fromValues := prgrm.CXAtomicOps[fromExpressionIdx].OutputsGet(prgrm)
@@ -363,7 +363,7 @@ func getOutputTypeAt(prgrm *ast.CXProgram, expr *ast.CXExpression, index int) *a
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return nil
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	expressionOperatorOutputs := expressionOperator.OutputsGet(prgrm)
 	// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 	// Now an arena getter, site S0546.
@@ -404,7 +404,7 @@ func shortDeclarationAssignment(prgrm *ast.CXProgram, pkg *ast.CXPackage, toExpr
 
 	lastFromExpressionIdx := len(fromExprs) - 1
 	fromExpressionIdx := fromExprs[lastFromExpressionIdx].Index
-	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Operator)
+	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Callee)
 
 	// OBJMODEL: state.CXExpressionMng.CXExpressionAlloc(), phase 4 #346.
 	// Now a constructor call, site S0550.
@@ -632,7 +632,7 @@ func shortDeclarationAssignment(prgrm *ast.CXProgram, pkg *ast.CXPackage, toExpr
 func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExprs []ast.CXExpression, toExpression *ast.CXAtomicOperator) []ast.CXExpression {
 	lastFromExpressionIdx := len(fromExprs) - 1
 	fromExpressionIdx := fromExprs[lastFromExpressionIdx].Index
-	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Operator)
+	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Callee)
 
 	toLastExpr, err := prgrm.CXAtomicOpFromExpressionsGet(toExprs, len(toExprs)-1)
 	if err != nil {
@@ -642,7 +642,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 
 	if fromExpressionOperator == nil {
 		opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity))
-		prgrm.CXAtomicOps[fromExpressionIdx].Operator = opIdx
+		prgrm.CXAtomicOps[fromExpressionIdx].Callee = opIdx
 
 		// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 		// Now an arena getter, site S0581.
@@ -733,7 +733,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 
 				if fromExpressionOperator.BuiltIn() {
 					// only assigning as if the operator had only one output defined
-					if fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+					if fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 						// it's a short variable declaration
 						// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
 						// Now an arena getter, site S1655.
@@ -773,7 +773,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 				}
 			} else if fromExpressionOperatorOutputTypeSig.Type == ast.TypeAtomic {
 				// only assigning as if the operator had only one output defined
-				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 					// it's a short variable declaration
 					// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
 					// Now an arena getter, site S1665.
@@ -787,7 +787,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 				}
 			} else if fromExpressionOperatorOutputTypeSig.Type == ast.TypePointerAtomic {
 				// only assigning as if the operator had only one output defined
-				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 					// it's a short variable declaration
 					// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
 					// Now an arena getter, site S1667.
@@ -808,7 +808,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 				sliceDetails := prgrm.CXTypeSignatureArrayFromArrayGet(fromExpressionOperatorOutputTypeSig.Meta)
 
 				// only assigning as if the operator had only one output defined
-				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 					// it's a short variable declaration
 					// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
 					// Now an arena getter, site S1670.
@@ -847,7 +847,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 				// Now an arena getter, site S0589.
 				fromCXAtomicOpOperatorOutput := prgrm.CXArgFromArrayGet(ast.CXArgumentIndex(fromExpressionOperatorOutputTypeSig.Meta))
 				// only assigning as if the operator had only one output defined
-				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 					// it's a short variable declaration
 					toExpressionOutputTypeSig.Meta = int(fromCXAtomicOpOperatorOutput.Type)
 				} else {
@@ -857,7 +857,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 				}
 			} else if fromExpressionOperatorOutputTypeSig.Type == ast.TypeAtomic {
 				// only assigning as if the operator had only one output defined
-				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 					// it's a short variable declaration
 					toExpressionOutputTypeSig.Meta = fromExpressionOperatorOutputTypeSig.Meta
 				} else {
@@ -867,7 +867,7 @@ func assignmentResolve(prgrm *ast.CXProgram, toExprs []ast.CXExpression, fromExp
 				}
 			} else if fromExpressionOperatorOutputTypeSig.Type == ast.TypePointerAtomic {
 				// only assigning as if the operator had only one output defined
-				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.AtomicOPCode != opcodetable.OpIdentity {
+				if fromExpressionOperator.BuiltIn() && fromExpressionOperator.Opcode != opcodetable.OpIdentity {
 					// it's a short variable declaration
 					toExpressionOutputTypeSig.Meta = fromExpressionOperatorOutputTypeSig.Meta
 				} else {
@@ -932,11 +932,11 @@ func Assignment(prgrm *ast.CXProgram, toExprs []ast.CXExpression, assignOp strin
 
 	lastFromExpressionIdx := len(fromExprs) - 1
 	fromExpressionIdx := fromExprs[lastFromExpressionIdx].Index
-	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Operator)
+	fromExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[fromExpressionIdx].Callee)
 
 	// A target that does not exist, such as pkg.x of a package whose import
 	// failed, has its error already, and only a computed value is kept.
-	if target, err := prgrm.CXAtomicOpFromExpressionsGet(toExprs, len(toExprs)-1); err == nil && len(target.OutputsGet(prgrm)) == 0 && functionInvalid(prgrm, prgrm.CxIrState.CxIrStateFunctionGetOrNil(target.Operator)) {
+	if target, err := prgrm.CXAtomicOpFromExpressionsGet(toExprs, len(toExprs)-1); err == nil && len(target.OutputsGet(prgrm)) == 0 && functionInvalid(prgrm, prgrm.CxIrState.CxIrStateFunctionGetOrNil(target.Callee)) {
 		if fromExpressionOperator == nil {
 			return nil
 		}
@@ -1053,7 +1053,7 @@ func ShortDeclarationShare(prgrm *ast.CXProgram, targets [][]ast.CXExpression, e
 	var names []stringpool.StringGid
 	for _, target := range targets {
 		op, err := prgrm.CXAtomicOpFromExpressionsGet(target, len(target)-1)
-		if err != nil || prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Operator) != nil || len(op.OutputsGet(prgrm)) != 1 {
+		if err != nil || prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Callee) != nil || len(op.OutputsGet(prgrm)) != 1 {
 			continue
 		}
 		names = append(names, prgrm.CXTypeSignatureFromArrayGet(op.OutputsGet(prgrm)[0]).Name)
@@ -1067,7 +1067,7 @@ func ShortDeclarationShare(prgrm *ast.CXProgram, targets [][]ast.CXExpression, e
 			continue
 		}
 		op := &prgrm.CXAtomicOps[exprs[i].Index]
-		if prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Operator) != nil || len(op.InputsGet(prgrm)) != 0 || len(op.OutputsGet(prgrm)) != 1 {
+		if prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Callee) != nil || len(op.InputsGet(prgrm)) != 0 || len(op.OutputsGet(prgrm)) != 1 {
 			continue
 		}
 		if prgrm.CXTypeSignatureFromArrayGet(op.OutputsGet(prgrm)[0]).Name != names[0] {
@@ -1148,7 +1148,7 @@ func MultipleAssignmentCall(prgrm *ast.CXProgram, targets [][]ast.CXExpression, 
 		return multipleAssignmentMethodCall(prgrm, targets, assignOp, value)
 	}
 	callIdx := value[len(value)-1].Index
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[callIdx].Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[callIdx].Callee)
 	valueCount := 1
 	if operator != nil && len(prgrm.CXAtomicOps[callIdx].OutputsGet(prgrm)) == 0 {
 		valueCount = len(operator.OutputsGet(prgrm))
@@ -1242,8 +1242,8 @@ func shortDeclarationOperatorChained(prgrm *ast.CXProgram, exprs []ast.CXExpress
 	if expressionsCount(exprs) < 2 || exprs[len(exprs)-1].Type == ast.CXOperationTypeLine {
 		return false
 	}
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[exprs[len(exprs)-1].Index].Operator)
-	return operator != nil && ast.OpcodeOperator(operator.AtomicOPCode)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[exprs[len(exprs)-1].Index].Callee)
+	return operator != nil && ast.OpcodeOperator(operator.Opcode)
 }
 
 // shortDeclarationUntyped reports whether the declaration of a :=, the first
@@ -1319,7 +1319,7 @@ func ShortDeclarationTargetsInvalid(prgrm *ast.CXProgram, targets [][]ast.CXExpr
 		}
 		expression := &prgrm.CXAtomicOps[target[last].Index]
 		outputs := expression.OutputsGet(prgrm)
-		if prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator) != nil || len(outputs) != 1 || len(expression.InputsGet(prgrm)) > 0 {
+		if prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee) != nil || len(outputs) != 1 || len(expression.InputsGet(prgrm)) > 0 {
 			continue
 		}
 		sig := prgrm.CXTypeSignatureFromArrayGet(outputs[0])
@@ -1353,5 +1353,5 @@ func ExpressionsDeclareInvalid(prgrm *ast.CXProgram, exprs []ast.CXExpression) b
 	}
 	expression := &prgrm.CXAtomicOps[exprs[last].Index]
 	outputs := expression.OutputsGet(prgrm)
-	return prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator) == nil && len(expression.InputsGet(prgrm)) == 0 && len(outputs) == 1 && typeSignatureInvalid(prgrm, prgrm.CXTypeSignatureFromArrayGet(outputs[0]))
+	return prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee) == nil && len(expression.InputsGet(prgrm)) == 0 && len(outputs) == 1 && typeSignatureInvalid(prgrm, prgrm.CXTypeSignatureFromArrayGet(outputs[0]))
 }

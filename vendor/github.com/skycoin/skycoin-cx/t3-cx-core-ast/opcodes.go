@@ -57,7 +57,7 @@ func NativeFunctionOf(prgrm *CXProgram, code int) *CXNativeFunction {
 		// OBJMODEL: state.CXNativeFunctionMng.CXNativeFunctionAlloc(), phase 4 #356.
 		// Now a heap literal, site S1789.
 		return &CXNativeFunction{
-			AtomicOPCode:          opcodetable.OpLibraryCall,
+			Opcode:                opcodetable.OpLibraryCall,
 			LibraryNumber:         library,
 			LibraryFunctionNumber: function,
 			Inputs:                NativeParameters(prgrm, librarySignature.LibraryFunctionSignatureInputs()),
@@ -74,9 +74,9 @@ func NativeFunctionOf(prgrm *CXProgram, code int) *CXNativeFunction {
 	// OBJMODEL: state.CXNativeFunctionMng.CXNativeFunctionAlloc(), phase 4 #356.
 	// Now a heap literal, site S1786.
 	return &CXNativeFunction{
-		AtomicOPCode: code,
-		Inputs:       NativeParameters(prgrm, signature.OpcodeSignatureInputs()),
-		Outputs:      NativeParameters(prgrm, signature.OpcodeSignatureOutputs()),
+		Opcode:  code,
+		Inputs:  NativeParameters(prgrm, signature.OpcodeSignatureInputs()),
+		Outputs: NativeParameters(prgrm, signature.OpcodeSignatureOutputs()),
 	}
 }
 

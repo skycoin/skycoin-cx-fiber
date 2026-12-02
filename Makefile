@@ -17,7 +17,7 @@ build: ## Build cx-fiber into ./bin
 	go build -tags="$(TAGS)" -o ./bin/cx-fiber$(EXE) ./cmd/cx-fiber
 
 build-cx: ## Build cx of the skycoin-cx that go.mod pins into ./bin, for cx chain spec and cx chain key
-	go build -tags="$(TAGS)" -o ./bin/cx$(EXE) github.com/skycoin/skycoin-cx/t11-cx-command-cx
+	go build -tags="$(TAGS)" -o ./bin/cx$(EXE) github.com/skycoin/skycoin-cx
 
 test: ## Run the tests, which start node processes on Linux
 	go test -tags="$(TAGS)" -count=1 ./...

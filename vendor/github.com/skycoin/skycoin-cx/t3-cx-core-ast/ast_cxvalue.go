@@ -7,9 +7,11 @@ import (
 type CXValue struct {
 	// OBJMODEL: CXTypeSignatureGid, phase 5 #332.
 	// Now a pointer at rest, site S0333.
+	// VIOLATION VMSIZE-026: a pointer the handlers follow for the operand type, #418.
 	TypeSignature *CXTypeSignature // TODO:PTR remove Arg/TypeSignature
 	// OBJMODEL: CXExpressionGid, phase 5 #347.
 	// Now a pointer at rest, site S0334.
+	// VIOLATION VMSIZE-027: a pointer the jump opcodes follow to their deltas, #418.
 	Expression   *CXExpression
 	Type         valuetypes.Code
 	Offset       valuetypes.Pointer

@@ -1,16 +1,20 @@
-package main
+package cx
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	filelog "github.com/skycoin/skycoin-cx/t0-cx-runtime-filelog"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	sandbox "github.com/skycoin/skycoin-cx/t1-cx-runtime-sandbox"
+	"github.com/skycoin/skycoin-cx/t1-cx-tools-corearchive"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	core "github.com/skycoin/skycoin-cx/t5-cx-runtime-core"
@@ -22,7 +26,7 @@ const buildCommand = "build"
 
 // buildCoreName starts the file name of every core binary, see
 // buildCoreFileName.
-const buildCoreName = "cx-core"
+const buildCoreName = corearchive.CoreName
 
 // buildOptions holds the flags of cx build. buildOptionsCompile are the
 // arguments left for the compiler, the source files and the cx flags.
@@ -36,16 +40,19 @@ type buildOptions struct {
 	buildOptionsDepthQuiet       bool
 	buildOptionsLlvmLinker       string
 	buildOptionsLlvmTinygoTarget string
+	buildOptionsLlvmStackBytes   string
+	buildOptionsLlvmStackGuard   bool
+	buildOptionsRecursionRefuse  bool
 	buildOptionsCompile          []string
 }
 
 // buildRun runs cx build with args, the arguments after "build", and returns
 // the exit code. Every failure is CXCompilationError with a message on
 // stderr.
-func buildRun(args []string) int {
+func buildRun(command *cobra.Command, args []string) int {
 	options, problem := buildOptionsParse(args)
 	if options.buildOptionsHelp {
-		buildUsagePrint()
+		commandHelpOf(command)
 		return valuetypes.CXSuccess
 	}
 	if problem != "" {
@@ -177,6 +184,8 @@ func buildOptionsParse(args []string) (options buildOptions, problem string) {
 			target = &options.buildOptionsLlvmLinker
 		case "llvm-tinygo-target":
 			target = &options.buildOptionsLlvmTinygoTarget
+		case "llvm-stack-bytes":
+			target = &options.buildOptionsLlvmStackBytes
 		case "target":
 			target = &options.buildOptionsTarget
 		case "llvm-stats":
@@ -187,6 +196,12 @@ func buildOptionsParse(args []string) (options buildOptions, problem string) {
 			continue
 		case "depth-quiet":
 			options.buildOptionsDepthQuiet = true
+			continue
+		case "llvm-stack-guard":
+			options.buildOptionsLlvmStackGuard = true
+			continue
+		case "recursion-refuse":
+			options.buildOptionsRecursionRefuse = true
 			continue
 		default:
 			options.buildOptionsCompile = append(options.buildOptionsCompile, arg)
@@ -207,6 +222,12 @@ func buildOptionsParse(args []string) (options buildOptions, problem string) {
 	case buildTargetCore, buildTargetLlvm, buildTargetImage:
 	default:
 		return options, fmt.Sprintf("unknown --target %q, want %s, %s or %s", options.buildOptionsTarget, buildTargetCore, buildTargetLlvm, buildTargetImage)
+	}
+	if options.buildOptionsLlvmStackBytes != "" && !options.buildOptionsLlvmStackGuard {
+		return options, "--llvm-stack-bytes needs --llvm-stack-guard"
+	}
+	if options.buildOptionsRecursionRefuse && options.buildOptionsTarget == buildTargetCore {
+		return options, "--recursion-refuse needs --target=llvm or image, which build the call graph"
 	}
 	return options, ""
 }
@@ -271,34 +292,7 @@ func buildOutputDefault(sources []string) (string, string) {
 // libraries, in number order: cx-core, then -<library> for each, so
 // cx-core-file-net links file and net. make build builds every one.
 func buildCoreFileName(libraries []string) string {
-	name := strings.Join(append([]string{buildCoreName}, libraries...), "-")
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return name
-}
-
-// buildCorePath returns the core binary to use for a program that enables
-// libraries. A path that names a file is the core. A directory, or the
-// directory of the running cx when path is empty, holds the cores by
-// buildCoreFileName.
-func buildCorePath(path string, libraries []string) (string, string) {
-	if pathStat, err := os.Stat(path); path != "" && (err != nil || !pathStat.IsDir()) {
-		return path, ""
-	}
-	directory := path
-	if directory == "" {
-		executable, err := os.Executable()
-		if err != nil {
-			return "", fmt.Sprintf("cannot find the cx executable to look for %s next to it, give the core with --core: %s", buildCoreFileName(libraries), err)
-		}
-		directory = filepath.Dir(executable)
-	}
-	corePath := filepath.Join(directory, buildCoreFileName(libraries))
-	if _, err := os.Stat(corePath); err != nil {
-		return "", fmt.Sprintf("no core %s, which links the enabled libraries the program calls, build the cores with make build or give one with --core", corePath)
-	}
-	return corePath, ""
+	return corearchive.FileName(libraries, runtime.GOOS)
 }
 
 func buildFail(message string) int {
@@ -310,47 +304,16 @@ func buildFileFail(fileError *sandbox.FileError) int {
 	return buildFail(fmt.Sprintf("%s: %s", fileError.FileErrorPath, fileError.FileErrorMessage))
 }
 
-func buildUsagePrint() {
-	fmt.Printf(`Usage: cx build [cx flags] source-files [-o output] [--core path] [--target core|llvm|image]
-
-Compiles the program and writes output, one executable file that holds the
+// commandBuild returns cx build, which parses its own arguments in
+// buildOptionsParse. Its flags are only for the help.
+func commandBuild() *cobra.Command {
+	command := &cobra.Command{
+		Use:   buildCommand + " [cx flags] source-files [-o output] [--core path] [--target core|llvm|image]",
+		Short: "Build an executable of a CX program",
+		Long: `Compiles the program and writes output, one executable file that holds the
 core binary, the serialized program and a trailer. The core runs the program
-and passes its own command line arguments to it as os.Args.
-
--o, --output path   The executable file to write. Without -o, as go build,
-                    it is named after the first source file without .cx,
-                    or after the source directory, in the working
-                    directory, with .exe on Windows: cx build fib.cx
-                    writes fib.
---core path         The core binary, or a directory of cores. By default the
-                    core next to cx that links the libraries the program
-                    calls and --enable enables, %s for none,
-                    %s-file-net for file and net.
---target name       core, the default, appends the program to a core. llvm
-                    compiles the program to LLVM IR, output.ll, and with
-                    clang (or CX_CLANG) to a native executable, output.
-                    An output ending in .ll gets the IR alone. It needs a
-                    program that runs on vm and calls no system library.
-                    image writes the image vm runs, output.cximage, for
-                    cx-core-image, the vm runner for microcontrollers. Give
-                    -stack-size to fit the board, see
-                    docs/Microcontrollers.md.
---depth-quiet       With --target=llvm or image, leave out the line that
-                    gives the deepest call chain and the stack a program
-                    without recursion needs. A recursive call is a
-                    warning, which stays.
---llvm-stats        With --target=llvm, print how each scalar opcode was
-                    emitted, inline or as a call into the runtime.
---llvm-debug        With --target=llvm, add DWARF debug information: the
-                    source line of each instruction and the name and type
-                    of each variable kept in a register. Without it,
-                    tinygo builds with -no-debug.
---llvm-linker name  With --target=llvm, clang or tinygo. tinygo builds the
-                    executable with TinyGo, the default when there is no
-                    clang but a tinygo (or CX_TINYGO).
---llvm-tinygo-target name
-                    With --target=llvm, cross compile for this TinyGo
-                    target, such as pico, with tinygo.
+and passes its own command line arguments to it as os.Args. The flags of cx,
+as --enable and --heap-max, may be given too.
 
 The core has no parser. It links a system library only when the program
 calls it and --enable enables it, and only the cipher library brings a
@@ -358,8 +321,26 @@ module outside the Go standard library, the cipher package of Skycoin.
 The built program records the libraries it was built with, and a call
 into a library that was not enabled is a runtime error. A program that uses
 an opcode the core does not include is refused with the list of those
-opcodes.
-`, buildCoreName, buildCoreName)
+opcodes.`,
+		DisableFlagParsing:    true,
+		DisableFlagsInUseLine: true,
+		Run:                   commandExitRun(buildRun),
+	}
+	helpFlags := flag.NewFlagSet(command.Name(), flag.ContinueOnError)
+	helpFlags.String("output", "", "The executable `file` to write. Without -o, as go build, it is named after the first source file without .cx, or after the source directory, in the working directory, with .exe on Windows: cx build fib.cx writes fib.")
+	helpFlags.String("core", "", "The core binary, or a directory of cores, the `path`. By default the core that links the libraries the program calls and --enable enables, "+buildCoreName+" for none, "+buildCoreName+"-file-net for file and net, from next to cx, then from the cores a release cx carries, then from the user cache that cx cores fills. A cx from go install needs cx cores once, see cx cores --help.")
+	helpFlags.String("target", buildTargetCore, "core appends the program to a core. llvm compiles the program to LLVM IR, output.ll, and with clang (or CX_CLANG) to a native executable, output. An output ending in .ll gets the IR alone. It needs a program that runs on vm and calls no system library. image writes the image vm runs, output.cximage, for cx-core-image, the vm runner for microcontrollers. Give -stack-size to fit the board, see docs/Microcontrollers.md.")
+	helpFlags.Bool("depth-quiet", false, "With --target=llvm or image, leave out the line that gives the deepest call chain and the stack a program without recursion needs. A recursive call is a warning, which stays.")
+	helpFlags.Bool("recursion-refuse", false, "With --target=llvm or image, make every recursive call, direct or mutual, a compile error instead of a warning.")
+	helpFlags.Bool("llvm-stats", false, "With --target=llvm, print how each scalar opcode was emitted, inline or as a call into the runtime.")
+	helpFlags.Bool("llvm-debug", false, "With --target=llvm, add DWARF debug information: the source line of each instruction and the name and type of each variable kept in a register. Without it, tinygo builds with -no-debug.")
+	helpFlags.String("llvm-linker", "", "With --target=llvm, clang or tinygo, the `name`. tinygo builds the executable with TinyGo, the default when there is no clang but a tinygo (or CX_TINYGO).")
+	helpFlags.String("llvm-tinygo-target", "", "With --target=llvm, cross compile for this TinyGo target `name`, such as pico, with tinygo.")
+	helpFlags.Bool("llvm-stack-guard", false, "With --target=llvm, make each function in or reaching a cycle of calls check the native stack pointer at entry, so runaway recursion stops with the vm stack overflow line and exit code 6. Off by default: recursion compiles like C and the stack limit of the host stops a runaway. See docs/LlvmTarget.md.")
+	helpFlags.String("llvm-stack-bytes", "", "With --llvm-stack-guard, the native stack in bytes, `n`, that a recursive program may use before it stops with a stack overflow. By default 7/8 of the stack of the main thread.")
+	helpFlags.Bool("help", false, "Print this help")
+	command.Flags().AddFlagSet(commandFlagsFromGo(helpFlags, map[string]string{"output": "o", "help": "h"}))
+	return command
 }
 
 // buildCoreCompilerRefusal is why cx build makes no executable of a program

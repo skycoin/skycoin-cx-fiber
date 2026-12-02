@@ -75,7 +75,7 @@ func OpcodesUsed(prgrm *ast.CXProgram) []int {
 		if fn == nil {
 			continue
 		}
-		if code := fn.AtomicOPCode; code != 0 && !seen[code] {
+		if code := fn.Opcode; code != 0 && !seen[code] {
 			seen[code] = true
 			used = append(used, code)
 		}

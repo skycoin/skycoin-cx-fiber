@@ -665,7 +665,7 @@ func globalsInitializerReferences(prgrm *ast.CXProgram, pkg *ast.CXPackage, expr
 				}
 			})
 		}
-		references = append(references, globalsFunctionReferences(prgrm, op.Operator, functions)...)
+		references = append(references, globalsFunctionReferences(prgrm, op.Callee, functions)...)
 		if expr.TypeMethodCall() {
 			references = append(references, globalsFunctionReferences(prgrm, globalsMethodCalled(prgrm, pkg, op), functions)...)
 		}
@@ -753,7 +753,7 @@ func globalsFunctionReferences(prgrm *ast.CXProgram, fnIdx ast.CXFunctionGid, fu
 				})
 			}
 		}
-		called = append(called, globalsFunctionReferences(prgrm, op.Operator, functions)...)
+		called = append(called, globalsFunctionReferences(prgrm, op.Callee, functions)...)
 	}
 	references := make([]globalsInitializerReference, 0, len(direct)+len(called))
 	for _, reference := range append(direct, called...) {

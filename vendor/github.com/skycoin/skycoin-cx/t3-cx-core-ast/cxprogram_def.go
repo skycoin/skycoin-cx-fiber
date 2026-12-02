@@ -36,10 +36,11 @@ type CXProgram struct {
 
 	// OBJMODEL: []CXCallGid or CXCallGid, phase 5 #367.
 	// Now objects held by value, site S0186.
-	CallStack   []CXCall           // Collection of function calls. Call stack is not in CX Memory.
-	CallCounter valuetypes.Pointer // What function call is the currently being executed in the CallStack
-	Terminated  bool               // Utility field for the runtime. Indicates if a CX program has already finished or not.
-	Version     int64              // Language version, opcodetable.LanguageVersionCurrent when built.
+	// VIOLATION VMSIZE-029: a slice, sized once before the run, #418.
+	CallStack     []CXCall           // Collection of function calls. Call stack is not in CX Memory.
+	CallStackTop  valuetypes.Pointer // What function call is the currently being executed in the CallStack
+	ProgramHalted bool               // Utility field for the runtime. Indicates if a CX program has already finished or not.
+	Version       int64              // Language version, opcodetable.LanguageVersionCurrent when built.
 
 	// ProgramLibrariesUsed marks, by library number, the system libraries the
 	// program calls. ProgramLibrariesEnabled marks the ones this run may call,
@@ -71,6 +72,9 @@ type CXProgram struct {
 	// before the run, such as a recorder, see docs/Sandbox.md. Nil runs the
 	// file commands on ProgramFileSystem, see ProgramHostProviderOf.
 	ProgramHostProvider hostcommand.Provider
+	// ProgramOsprocRun runs osproc.Run for vm, set by the osproc library when it
+	// links, see fileopcodes.OsprocRunBytes. Nil in a build without it.
+	ProgramOsprocRun func(command []byte, maxSize int32, timeoutMs int32, directory []byte) (runError int32, exitCode int32, output []byte)
 	// programFileProvider is the provider ProgramHostProviderOf gives when
 	// ProgramHostProvider is nil.
 	programFileProvider fileprovider.FileSystemProvider
@@ -118,6 +122,7 @@ type CXProgram struct {
 	ProgramError   error
 
 	// For new CX AST arrays
+	// VIOLATION VMSIZE-030: arenas the run reads every step, #418.
 	CXAtomicOps []CXAtomicOperator
 	CXPackages  []CXPackage
 	CXStructs   []CXStruct
@@ -125,6 +130,7 @@ type CXProgram struct {
 
 	// CxIrState owns this program's IR objects. The program reaches it here until
 	// phase 5 of CXProgram passes the state itself, see docs/ObjectModel.md.
+	// VIOLATION VMSIZE-031: the managers whose slices the run reads for every operand, #418.
 	CxIrState *CxIrState
 
 	// For Initializers

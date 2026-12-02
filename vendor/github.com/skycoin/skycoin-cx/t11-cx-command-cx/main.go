@@ -1,4 +1,4 @@
-package main
+package cx
 
 import (
 	"fmt"
@@ -18,30 +18,22 @@ import (
 	"github.com/skycoin/skycoin-cx/t10-cx-compiler-embedding"
 	"github.com/skycoin/skycoin-cx/t10-cx-tools-repl" // thin: only Repl, TargetFunction; only user of cxrepl, could merge it here, max tier 11 to 10
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	"github.com/skycoin/skycoin-cx/t4-cx-library-compileropcodes"
 	core "github.com/skycoin/skycoin-cx/t5-cx-runtime-core" // thin: only ExecutorRun, ExecutorMemoryLimitsClamp and the executor names; no depth gain
 	"github.com/skycoin/skycoin-cx/t7-cx-runtime-libraries" // thin: only MakeProgram, RegisterPackages; no depth gain
 )
 
-func main() {
+// Main runs the cx command with the arguments of the process.
+func Main() {
 	Run(os.Args[1:])
 }
 
+// Run runs the cx command tree of RootCommand with args.
 func Run(args []string) {
-	defer operationCountPrint()
-	compileropcodes.LibraryCompilerSet(embedding.Compiler{})
-	if len(args) > 0 && args[0] == buildCommand {
-		os.Exit(buildRun(args[1:]))
-	}
-	if len(args) > 0 && args[0] == chainCommand {
-		os.Exit(chainRun(args[1:]))
-	}
-	if len(args) > 0 && args[0] == shellCommand {
-		os.Exit(shellRun(args[1:]))
-	}
-	if len(args) > 0 && args[0] == recordCommand {
-		os.Exit(recordRun(args[1:]))
-	}
+	commandRun(RootCommand(), args)
+}
+
+// runMain compiles and runs the source files of args, or starts the REPL.
+func runMain(args []string) {
 	options, cxArgs, sourceCode, fileNames, start := runStart(args)
 	if !start {
 		return
@@ -77,6 +69,12 @@ func runProgram(options cxCmdFlags, cxArgs []string, sourceCode []*os.File) {
 	}
 	defer sandbox.FileSystemClose(fileSystem)
 	astbuild.AST.ProgramFileSystem = fileSystem
+	traceStop, problem := traceStart(astbuild.AST, options.trace)
+	if problem != "" {
+		fmt.Fprintln(os.Stderr, problem)
+		os.Exit(valuetypes.CXCompilationError)
+	}
+	defer traceStop()
 	astbuild.AST.ProgramStdinInit(os.Stdin)
 	terminal.ArgsSet(cxArgs)
 	terminal.ScreenSet(terminalos.ScreenNew())
@@ -118,7 +116,7 @@ func runStart(args []string) (options cxCmdFlags, cxArgs []string, sourceCode []
 		Checking if CXPATH is set, either by setting an environment variable
 		 or by setting the `--cxpath` flag.
 	*/
-	sourceDirectory, cxPathError := CXPathSourceDirectory(options)
+	sourceDirectory, cxPathError := WorkspaceSourceDirectory(options)
 	if cxPathError != nil {
 		fmt.Fprintln(os.Stderr, "cx:", cxPathError)
 	}
@@ -129,18 +127,7 @@ func runStart(args []string) (options cxCmdFlags, cxArgs []string, sourceCode []
 		$cx help
 	*/
 	if checkHelp(args) {
-		commandLine.PrintDefaults()
-		return options, nil, nil, nil, false
-	}
-
-	/*
-		options.printHelp checks for flags string "help"
-		if exits print help
-		$cx --help
-		$cx -help
-	*/
-	if options.printHelp {
-		printHelp()
+		commandHelpPrint()
 		return options, nil, nil, nil, false
 	}
 

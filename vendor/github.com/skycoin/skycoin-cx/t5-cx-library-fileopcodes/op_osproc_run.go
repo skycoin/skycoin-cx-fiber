@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	hosttrace "github.com/skycoin/skycoin-cx/t1-cx-runtime-hosttrace"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 )
@@ -19,25 +20,46 @@ import (
 // OpOsprocRun is osproc.Run(command str, maxSize i32, timeoutMs i32, dir str)
 // (runError i32, exitCode i32, output str): runs command in dir and returns
 // its standard output and standard error together.
-// VIOLATION STRHOT-137: B, the command words and directory to exec.Command as views of pool bytes, #412.
 // VIOLATION VMALLOC-018: a system library call allocates in Go and the OS, #407.
 func OpOsprocRun(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
-	var runError int32 = OsprocRunSuccess
+	runError, exitCode, output := OsprocRunBytes(inputs[0].StrBytesGet(prgrm), inputs[1].I32Get(prgrm), inputs[2].I32Get(prgrm), inputs[3].StrBytesGet(prgrm))
+	outputs[0].I32Set(prgrm, runError)
+	outputs[1].I32Set(prgrm, exitCode)
+	outputs[2].StrBytesSet(prgrm, output)
+}
+
+// OsprocRunBytes runs osproc.Run on the bytes of its inputs, for the old loop
+// and for vm, which reaches it through MachineProgramRun. The output is valid
+// until the next run.
+// VIOLATION VMALLOC-018: a system library call allocates in Go and the OS, #407.
+func OsprocRunBytes(command []byte, maxSize int32, timeoutMs int32, directory []byte) (runError int32, exitCode int32, output []byte) {
+	sink := OsprocLibrary.OsprocLibraryTraceSink
+	if sink == nil {
+		return osprocRunBytes(command, maxSize, timeoutMs, directory)
+	}
+	start := time.Now()
+	runError, exitCode, output = osprocRunBytes(command, maxSize, timeoutMs, directory)
+	sink.TraceProgramRunWrite(&hosttrace.TraceProgramRun{TraceProgramRunStartNano: start.UnixNano(), TraceProgramRunDurationNano: int64(time.Since(start)), TraceProgramRunCommand: command, TraceProgramRunDirectory: directory, TraceProgramRunError: runError, TraceProgramRunExitCode: exitCode, TraceProgramRunOutput: output})
+	return runError, exitCode, output
+}
+
+// osprocRunBytes is OsprocRunBytes without the trace.
+// VIOLATION STRHOT-137: B, the command words and directory to exec.Command as views of pool bytes, #412.
+// VIOLATION VMALLOC-018: a system library call allocates in Go and the OS, #407.
+func osprocRunBytes(command []byte, maxSize int32, timeoutMs int32, directory []byte) (runError int32, exitCode int32, output []byte) {
+	runError = OsprocRunSuccess
 
 	pool := OsprocLibrary.OsprocLibraryCallPoolReset()
-	words, closed := osprocCommandSplit(pool, inputs[0].StrBytesGet(prgrm), OsprocLibrary.OsprocLibraryCommandWords[:0])
+	words, closed := osprocCommandSplit(pool, command, OsprocLibrary.OsprocLibraryCommandWords[:0])
 	OsprocLibrary.OsprocLibraryCommandWords = words
 	if !closed || len(words) == 0 {
 		runError = OsprocRunEmptyCommand
 		if !closed {
 			runError = OsprocRunStartFailed
 		}
-		outputs[0].I32Set(prgrm, runError)
-		outputs[1].I32Set(prgrm, 0)
-		outputs[2].StrBytesSet(prgrm, nil)
-		return
+		return runError, 0, nil
 	}
-	dir := pool.StringPoolBytes(pool.StringPoolIntern(inputs[3].StrBytesGet(prgrm)))
+	dir := pool.StringPoolBytes(pool.StringPoolIntern(directory))
 	args := make([]string, len(words))
 	for i, word := range words {
 		text := pool.StringPoolBytes(word)
@@ -50,9 +72,6 @@ func OpOsprocRun(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVal
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 
-	var cmdError int32 = 0
-
-	timeoutMs := inputs[2].I32Get(prgrm)
 	timeout := time.Duration(math.MaxInt64)
 	if timeoutMs > 0 {
 		timeout = time.Duration(timeoutMs) * time.Millisecond
@@ -76,7 +95,7 @@ func OpOsprocRun(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVal
 				if exiterr, ok := err.(*exec.ExitError); ok {
 					// WaitStatus has ExitStatus on both Unix and Windows.
 					if status, ok := exiterr.Sys().(syscall.WaitStatus); ok {
-						cmdError = int32(status.ExitStatus())
+						exitCode = int32(status.ExitStatus())
 					}
 				} else {
 					runError = OsprocRunWaitFailed
@@ -86,14 +105,10 @@ func OpOsprocRun(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVal
 	}
 
 	stdOutBytes := out.Bytes()
-	maxSize := inputs[1].I32Get(prgrm)
 	if (maxSize > 0) && (len(stdOutBytes) > int(maxSize)) {
 		stdOutBytes = stdOutBytes[0:maxSize]
 	}
-
-	outputs[0].I32Set(prgrm, runError)
-	outputs[1].I32Set(prgrm, cmdError)
-	outputs[2].StrBytesSet(prgrm, stdOutBytes)
+	return runError, exitCode, stdOutBytes
 }
 
 // osprocCommandSplit splits a osproc.Run command into words at spaces, tabs and

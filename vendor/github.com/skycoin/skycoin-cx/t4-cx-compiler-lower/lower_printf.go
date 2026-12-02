@@ -1,10 +1,10 @@
 package lower
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
 	"github.com/skycoin/skycoin-cx/t2-cx-runtime-ir"
 	// GCREACH: t3-cx-core-ast owns the heap and the GC roots. Lowering rejects heap operands,
@@ -20,6 +20,9 @@ type printfStep struct {
 	printfStepInput int
 	printfStepInstr ir.Instr
 	printfStepSize  uint32
+	// printfStepPlan is the print plan of a whole value, printed from its
+	// address by OpcodePrintPlan.
+	printfStepPlan []byte
 }
 
 // printf lowers a printf whose format is a str literal. The format is read
@@ -29,49 +32,98 @@ func (s *state) printf(code []ir.Instr, inputs []ast.CXTypeSignatureIndex, outpu
 	if len(inputs) == 0 || len(outputs) != 0 {
 		return code, ReasonOperandCount
 	}
-	format, reason := s.printfFormat(inputs[0])
+	code, steps, values, reason := s.printfValues(code, inputs)
 	if reason != ReasonNone {
 		return code, reason
+	}
+	return s.printfEmit(code, steps, values, false), ReasonNone
+}
+
+// printfValues reads the format of a printf or sprintf and lowers its
+// values. The old loop computes the address of every input before printing.
+func (s *state) printfValues(code []ir.Instr, inputs []ast.CXTypeSignatureIndex) ([]ir.Instr, []printfStep, []operand, ReasonCode) {
+	format, reason := s.printfFormat(inputs[0])
+	if reason != ReasonNone {
+		return code, nil, nil, reason
 	}
 	steps, reason := s.printfSteps(format, inputs)
 	if reason != ReasonNone {
-		return code, reason
+		return code, nil, nil, reason
 	}
 
-	// The old loop computes the address of every input before printing.
 	values := make([]operand, len(inputs))
 	for i := 1; i < len(inputs); i++ {
 		var p place
 		if code, p, reason = s.placeOf(code, inputs[i]); reason != ReasonNone {
-			return code, reason
+			return code, nil, nil, reason
 		}
-		size := uint32(0)
-		for _, step := range steps {
+		size, planned := uint32(0), -1
+		for k, step := range steps {
 			if step.printfStepText == nil && step.printfStepInput == i {
 				size = step.printfStepSize
+				if step.printfStepPlan != nil {
+					planned = k
+				}
 			}
+		}
+		if planned >= 0 {
+			// A plan reads the value from its address, a static place or the
+			// address slot of a computed one, see ir.PrintPlanKind.
+			header := []byte{0, 0, 0, 0, 0}
+			if p.placeComputed {
+				header[0] = 1
+				binary.LittleEndian.PutUint32(header[1:], p.placeConstant)
+				values[i] = operand{operandOffset: p.placeOffset, operandSize: 4}
+			} else {
+				p.placeSize = 1
+				if values[i], reason = s.placeStatic(p); reason != ReasonNone {
+					return code, nil, nil, reason
+				}
+			}
+			steps[planned].printfStepPlan = append(header, steps[planned].printfStepPlan...)
+			continue
 		}
 		if size == 0 {
 			continue
 		}
 		p.placeSize = size
 		if code, values[i], reason = s.placeRead(code, p); reason != ReasonNone {
-			return code, reason
+			return code, nil, nil, reason
 		}
 	}
+	return code, steps, values, ReasonNone
+}
 
+// printfFormatOpcodes are the opcodes that write a piece of a sprintf to its
+// format buffer, by the print opcode of a printf.
+var printfFormatOpcodes = map[ir.Opcode]ir.Opcode{
+	ir.OpcodePrintText:  ir.OpcodeFormatText,
+	ir.OpcodePrintValue: ir.OpcodeFormatValue,
+	ir.OpcodePrintStr:   ir.OpcodeFormatStr,
+	ir.OpcodePrintPlan:  ir.OpcodeFormatPlan,
+}
+
+// printfEmit appends the prints of steps, or with formatted the writes to the
+// format buffer of a sprintf.
+func (s *state) printfEmit(code []ir.Instr, steps []printfStep, values []operand, formatted bool) []ir.Instr {
 	for _, step := range steps {
-		if step.printfStepText != nil {
-			start := uint32(len(s.stateImage.ImageText))
-			s.stateImage.ImageText = append(s.stateImage.ImageText, step.printfStepText...)
-			code = append(code, ir.Instr{InstrOpcode: ir.OpcodePrintText, InstrN: start, InstrM: uint32(len(step.printfStepText))})
-			continue
-		}
 		in := step.printfStepInstr
-		operandSet(&in, 0, values[step.printfStepInput])
+		if step.printfStepText != nil {
+			in = ir.Instr{InstrOpcode: ir.OpcodePrintText, InstrN: uint32(len(s.stateImage.ImageText)), InstrM: uint32(len(step.printfStepText))}
+			s.stateImage.ImageText = append(s.stateImage.ImageText, step.printfStepText...)
+		} else {
+			operandSet(&in, 0, values[step.printfStepInput])
+		}
+		if step.printfStepPlan != nil {
+			in.InstrN, in.InstrM = uint32(len(s.stateImage.ImageText)), uint32(len(step.printfStepPlan))
+			s.stateImage.ImageText = append(s.stateImage.ImageText, step.printfStepPlan...)
+		}
+		if formatted {
+			in.InstrOpcode = printfFormatOpcodes[in.InstrOpcode]
+		}
 		code = append(code, in)
 	}
-	return code, ReasonNone
+	return code
 }
 
 // printfFormat returns the bytes of a str literal in the data segment.
@@ -132,6 +184,11 @@ func (s *state) printfSteps(format []byte, inputs []ast.CXTypeSignatureIndex) ([
 			text([]byte(fmt.Sprintf("%%!%c(MISSING)", next)))
 			c++
 			continue
+		}
+		if next == '+' && c+2 < len(format) && format[c+2] == 'v' {
+			// %+v prints as %v, whose structs name their fields.
+			c++
+			next = 'v'
 		}
 		step, printed, reason := s.printfVerb(next, inputs[specifiers+1])
 		if reason != ReasonNone {
@@ -204,19 +261,26 @@ func (s *state) printfVerb(verb byte, signatureIndex ast.CXTypeSignatureIndex) (
 	case 'b':
 		return value(valuetypes.BOOL, 'b')
 	case 'v':
-		printable, reason := s.printfPrintableType(signatureIndex)
-		if reason != ReasonNone {
-			return printfStep{}, false, reason
+		// The plan says what PrintableValueAppend prints. A single value is
+		// printed directly, anything else by its plan.
+		plan, known := printPlanOf(s.stateProgram, signatureIndex)
+		if !known {
+			return printfStep{}, false, ReasonPrintfFormat
 		}
-		if printable == valuetypes.STR {
+		switch printable := printPlanAtomicType(plan); printable {
+		case valuetypes.STR:
 			return str(ir.PrintStrModeRaw)
+		case valuetypes.BOOL, valuetypes.I8, valuetypes.I16, valuetypes.I32, valuetypes.I64,
+			valuetypes.UI8, valuetypes.UI16, valuetypes.UI32, valuetypes.UI64, valuetypes.F32, valuetypes.F64:
+			return value(printable, 'v')
 		}
-		return value(printable, 'v')
+		s.stateHeapUsed = true
+		return printfStep{printfStepInstr: ir.Instr{InstrOpcode: ir.OpcodePrintPlan}, printfStepPlan: plan}, true, ReasonNone
 	}
 	return printfStep{}, false, ReasonNone
 }
 
-// printfType is the CXValue.Type builtInOperatorRun gives an input.
+// printfType is the CXValue.Type stepNativeRun gives an input.
 func (s *state) printfType(signatureIndex ast.CXTypeSignatureIndex) valuetypes.Code {
 	signature := s.stateProgram.CXTypeSignatureFromArrayGet(signatureIndex)
 	if signature.Type != ast.TypeCXArgumentDeprecate {
@@ -227,71 +291,4 @@ func (s *state) printfType(signatureIndex ast.CXTypeSignatureIndex) valuetypes.C
 		return arg.PointerTargetType
 	}
 	return arg.Type
-}
-
-// printfPrintableType returns the type PrintableValueAppend prints with
-// appendAtomic, the only case of %v the machine prints. Whole arrays and
-// structs, pointers and addresses stay outside.
-func (s *state) printfPrintableType(signatureIndex ast.CXTypeSignatureIndex) (valuetypes.Code, ReasonCode) {
-	prgrm := s.stateProgram
-	signature := prgrm.CXTypeSignatureFromArrayGet(signatureIndex)
-	var typ valuetypes.Code
-	switch signature.Type {
-	case ast.TypeAtomic:
-		if signature.PassBy == opcodetable.PassByReference {
-			return 0, ReasonPrintfFormat
-		}
-		typ = valuetypes.Code(signature.Meta)
-	case ast.TypeCXArgumentDeprecate:
-		element := prgrm.CXArgFromArrayGet(ast.CXArgumentIndex(signature.Meta)).AssignmentElementGet(prgrm)
-		var reason ReasonCode
-		if typ, reason = printfElementType(element); reason != ReasonNone {
-			return 0, reason
-		}
-	case ast.TypeArrayAtomic, ast.TypePointerArrayAtomic:
-		details := prgrm.CXTypeSignatureArrayFromArrayGet(signature.Meta)
-		if signature.Type == ast.TypePointerArrayAtomic && !signature.Deref || len(details.Indexes) != len(details.Lengths) {
-			return 0, ReasonPrintfFormat
-		}
-		typ = valuetypes.Code(details.Meta)
-	case ast.TypeStruct, ast.TypePointerStruct:
-		fields := prgrm.CXTypeSignatureStructFromArrayGet(signature.Meta).Fields
-		if signature.Type == ast.TypePointerStruct && !signature.Deref || len(fields) == 0 {
-			return 0, ReasonPrintfFormat
-		}
-		var reason ReasonCode
-		if typ, reason = printfElementType(prgrm.CXArgFromArrayGet(fields[len(fields)-1])); reason != ReasonNone {
-			return 0, reason
-		}
-	default:
-		return 0, ReasonPrintfFormat
-	}
-	switch typ {
-	case valuetypes.BOOL, valuetypes.STR, valuetypes.I8, valuetypes.I16, valuetypes.I32, valuetypes.I64,
-		valuetypes.UI8, valuetypes.UI16, valuetypes.UI32, valuetypes.UI64, valuetypes.F32, valuetypes.F64:
-		return typ, ReasonNone
-	}
-	return 0, ReasonPrintfFormat
-}
-
-// printfElementType returns the type argValueAt prints element with when
-// that is a single value.
-func printfElementType(element *ast.CXArgument) (valuetypes.Code, ReasonCode) {
-	typ := element.Type
-	if element.PointerTyped() {
-		for _, operation := range element.DereferenceOperations {
-			if operation == opcodetable.DerefPointer {
-				typ = element.PointerTargetType
-				break
-			}
-		}
-	}
-	dimensions := element.Lengths
-	if len(element.Indexes) <= len(dimensions) {
-		dimensions = dimensions[len(element.Indexes):]
-	}
-	if len(dimensions) > 0 || element.StructType != nil {
-		return 0, ReasonPrintfFormat
-	}
-	return typ, ReasonNone
 }

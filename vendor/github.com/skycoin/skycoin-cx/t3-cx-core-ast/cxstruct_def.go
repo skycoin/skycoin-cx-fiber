@@ -10,6 +10,7 @@ type CXStruct struct {
 	Package CXPackageIndex       // The package this struct belongs to
 
 	// Contents
+	// VIOLATION VMSIZE-006: a slice, the operand list of every instruction, #418.
 	Fields []CXTypeSignatureIndex // The fields of the struct
 
 	// Debugging, the position of the name of a declared type, line 0 before

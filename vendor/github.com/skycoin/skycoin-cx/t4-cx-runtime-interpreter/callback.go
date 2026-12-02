@@ -11,12 +11,12 @@ import (
 // nested loop, for the callbacks of t6-cx-library-graphics. Its results are left in the frame.
 func Callback(cxprogram *ast.CXProgram, gid ast.CXFunctionGid, inputs [][]byte) {
 	fn := cxprogram.CxIrState.CXFunctionMng.CXFunctionGet(gid)
-	line := cxprogram.CallStack[cxprogram.CallCounter].Line
-	previousCall := cxprogram.CallCounter
-	cxprogram.CallCounter++
-	newCall := &cxprogram.CallStack[cxprogram.CallCounter]
-	newCall.Operator = gid
-	newCall.Line = 0
+	line := cxprogram.CallStack[cxprogram.CallStackTop].ExpressionIndex
+	previousCall := cxprogram.CallStackTop
+	cxprogram.CallStackTop++
+	newCall := &cxprogram.CallStack[cxprogram.CallStackTop]
+	newCall.Function = gid
+	newCall.ExpressionIndex = 0
 	newCall.FramePointer = cxprogram.Stack.Pointer
 	cxprogram.Stack.Pointer += fn.Size
 	newFP := newCall.FramePointer
@@ -50,6 +50,6 @@ func Callback(cxprogram *ast.CXProgram, gid ast.CXFunctionGid, inputs [][]byte) 
 		return
 	}
 
-	cxprogram.CallCounter = previousCall
-	cxprogram.CallStack[cxprogram.CallCounter].Line = line
+	cxprogram.CallStackTop = previousCall
+	cxprogram.CallStack[cxprogram.CallStackTop].ExpressionIndex = line
 }

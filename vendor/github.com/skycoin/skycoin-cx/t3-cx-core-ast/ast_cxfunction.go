@@ -12,11 +12,11 @@ import (
 // BuiltIn determines if opcode is not 0
 // True if the function is native to CX, e.g. int32.add()
 func (cxf CXFunction) BuiltIn() bool {
-	return cxf.AtomicOPCode != 0
+	return cxf.Opcode != 0
 }
 
 func (cxf CXFunction) Atomic() bool {
-	return cxf.AtomicOPCode != 0
+	return cxf.Opcode != 0
 }
 
 // FunctionMake allocates an empty function in the program's CXFunctionMng
@@ -205,11 +205,11 @@ func (fn *CXFunction) ExpressionAdd(prgrm *CXProgram, expr *CXExpression) *CXFun
 		}
 
 		cxAtomicOp.Package = fn.Package
-		cxAtomicOp.Function = prgrm.CXProgramFunctionGid(fn)
+		cxAtomicOp.EnclosingFunction = prgrm.CXProgramFunctionGid(fn)
 	}
 
 	fn.Expressions = append(fn.Expressions, *expr)
-	fn.LineCount++
+	fn.ExpressionCount++
 	return fn
 }
 
@@ -221,7 +221,7 @@ func (fn *CXFunction) ExpressionByLineNumberAdd(prgrm *CXProgram, expr *CXExpres
 		panic(err)
 	}
 	cxAtomicOp.Package = fn.Package
-	cxAtomicOp.Function = prgrm.CXProgramFunctionGid(fn)
+	cxAtomicOp.EnclosingFunction = prgrm.CXProgramFunctionGid(fn)
 
 	lenExprs := len(fn.Expressions)
 	if lenExprs == line {
@@ -235,7 +235,7 @@ func (fn *CXFunction) ExpressionByLineNumberAdd(prgrm *CXProgram, expr *CXExpres
 		fn.Expressions[line] = *expr
 	}
 
-	fn.LineCount++
+	fn.ExpressionCount++
 	return fn
 
 }
@@ -296,7 +296,7 @@ func AtomicOperatorExpressionMake(prgrm *CXProgram, op *CXNativeFunction) *CXExp
 	// OBJMODEL: state.CXAtomicOperatorMng.CXAtomicOperatorAlloc(), phase 4 #341.
 	// Now a heap literal, site S0150 S0151.
 	index := prgrm.CXAtomicOpAdd(&CXAtomicOperator{
-		Operator: opIdx,
+		Callee: opIdx,
 		// Function: -1,
 	})
 

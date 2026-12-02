@@ -432,14 +432,14 @@ func serializeProgramFields(prgrm *CXProgram, encoder *serializeEncoder) error {
 		}
 	}
 	encoder.serializeEncoderUint(uint64(len(prgrm.CallStack)))
-	encoder.serializeEncoderPointer(prgrm.CallCounter)
+	encoder.serializeEncoderPointer(prgrm.CallStackTop)
 	encoder.serializeEncoderUint(uint64(used))
 	for _, call := range prgrm.CallStack[:used] {
-		encoder.serializeEncoderInt(int64(call.Operator))
-		encoder.serializeEncoderInt(int64(call.Line))
+		encoder.serializeEncoderInt(int64(call.Function))
+		encoder.serializeEncoderInt(int64(call.ExpressionIndex))
 		encoder.serializeEncoderPointer(call.FramePointer)
 	}
-	encoder.serializeEncoderBool(prgrm.Terminated)
+	encoder.serializeEncoderBool(prgrm.ProgramHalted)
 	serializeLibraries(encoder, &prgrm.ProgramLibrariesUsed)
 	serializeLibraries(encoder, &prgrm.ProgramLibrariesEnabled)
 	serializeOpcodeSet(encoder, &prgrm.ProgramOperationsEnabled)
@@ -480,7 +480,7 @@ func deserializeProgramFields(prgrm *CXProgram, decoder *serializeDecoder) []ser
 	}
 
 	stackLength := decoder.serializeDecoderUint()
-	prgrm.CallCounter = decoder.serializeDecoderPointer()
+	prgrm.CallStackTop = decoder.serializeDecoderPointer()
 	used := decoder.serializeDecoderUint()
 	if decoder.serializeDecoderError != nil {
 		return nil
@@ -498,7 +498,7 @@ func deserializeProgramFields(prgrm *CXProgram, decoder *serializeDecoder) []ser
 		calls[i].serializeCallReferenceLine = decoder.serializeDecoderIntValue()
 		calls[i].serializeCallReferenceFramePointer = decoder.serializeDecoderPointer()
 	}
-	prgrm.Terminated = decoder.serializeDecoderBool()
+	prgrm.ProgramHalted = decoder.serializeDecoderBool()
 	deserializeLibraries(decoder, &prgrm.ProgramLibrariesUsed)
 	deserializeLibraries(decoder, &prgrm.ProgramLibrariesEnabled)
 	deserializeOpcodeSet(decoder, &prgrm.ProgramOperationsEnabled)
@@ -525,8 +525,8 @@ func deserializeCallStack(prgrm *CXProgram, decoder *serializeDecoder, calls []s
 			decoder.serializeDecoderFailWith(serializeFailureCallFunction, i, int64(operator))
 			return
 		}
-		prgrm.CallStack[i].Operator = operator
-		prgrm.CallStack[i].Line = call.serializeCallReferenceLine
+		prgrm.CallStack[i].Function = operator
+		prgrm.CallStack[i].ExpressionIndex = call.serializeCallReferenceLine
 		prgrm.CallStack[i].FramePointer = call.serializeCallReferenceFramePointer
 	}
 }
@@ -751,7 +751,7 @@ func serializeFunction(prgrm *CXProgram, encoder *serializeEncoder, fn *CXFuncti
 	encoder.serializeEncoderInt(int64(fn.Index))
 	encoder.serializeEncoderInt(int64(fn.Name))
 	encoder.serializeEncoderInt(int64(fn.Package))
-	encoder.serializeEncoderInt(int64(fn.AtomicOPCode))
+	encoder.serializeEncoderInt(int64(fn.Opcode))
 	encoder.serializeEncoderInt(int64(fn.LibraryNumber))
 	encoder.serializeEncoderInt(int64(fn.LibraryFunctionNumber))
 	serializeOwnedStruct(encoder, fn.Inputs)
@@ -764,7 +764,7 @@ func serializeFunction(prgrm *CXProgram, encoder *serializeEncoder, fn *CXFuncti
 	for _, name := range fn.LocalVariables {
 		encoder.serializeEncoderInt(int64(name))
 	}
-	encoder.serializeEncoderInt(int64(fn.LineCount))
+	encoder.serializeEncoderInt(int64(fn.ExpressionCount))
 	encoder.serializeEncoderPointer(fn.Size)
 	encoder.serializeEncoderInt(int64(fn.FileName))
 	encoder.serializeEncoderInt(int64(fn.FileLine))
@@ -817,10 +817,10 @@ func deserializeFunction(prgrm *CXProgram, decoder *serializeDecoder, fn *CXFunc
 	fn.Index = decoder.serializeDecoderIntValue()
 	fn.Name = stringpool.StringGid(decoder.serializeDecoderInt())
 	fn.Package = CXPackageIndex(decoder.serializeDecoderIntValue())
-	fn.AtomicOPCode = decoder.serializeDecoderIntValue()
+	fn.Opcode = decoder.serializeDecoderIntValue()
 	fn.LibraryNumber = decoder.serializeDecoderIntValue()
 	fn.LibraryFunctionNumber = decoder.serializeDecoderIntValue()
-	if fn.AtomicOPCode == opcodetable.OpLibraryCall && (fn.LibraryNumber <= 0 || fn.LibraryNumber >= opcodetable.LibraryCount || fn.LibraryFunctionNumber <= 0) {
+	if fn.Opcode == opcodetable.OpLibraryCall && (fn.LibraryNumber <= 0 || fn.LibraryNumber >= opcodetable.LibraryCount || fn.LibraryFunctionNumber <= 0) {
 		decoder.serializeDecoderFailWith(serializeFailureLibraryFunction, fn.Index, fn.LibraryNumber, fn.LibraryFunctionNumber)
 	}
 	fn.Inputs = deserializeOwnedStruct(decoder)
@@ -837,7 +837,7 @@ func deserializeFunction(prgrm *CXProgram, decoder *serializeDecoder, fn *CXFunc
 			fn.LocalVariables[i] = stringpool.StringGid(decoder.serializeDecoderInt())
 		}
 	}
-	fn.LineCount = decoder.serializeDecoderIntValue()
+	fn.ExpressionCount = decoder.serializeDecoderIntValue()
 	fn.Size = decoder.serializeDecoderPointer()
 	fn.FileName = SourceFileGid(decoder.serializeDecoderInt())
 	fn.FileLine = decoder.serializeDecoderIntValue()
@@ -904,12 +904,12 @@ func serializeExpressions(prgrm *CXProgram, encoder *serializeEncoder) error {
 		op := &prgrm.CXAtomicOps[i]
 		serializeOwnedStruct(encoder, op.Inputs)
 		serializeOwnedStruct(encoder, op.Outputs)
-		encoder.serializeEncoderInt(int64(op.Operator))
-		encoder.serializeEncoderInt(int64(op.Function))
+		encoder.serializeEncoderInt(int64(op.Callee))
+		encoder.serializeEncoderInt(int64(op.EnclosingFunction))
 		encoder.serializeEncoderInt(int64(op.Package))
 		encoder.serializeEncoderInt(int64(op.Label))
-		encoder.serializeEncoderInt(int64(op.ThenLines))
-		encoder.serializeEncoderInt(int64(op.ElseLines))
+		encoder.serializeEncoderInt(int64(op.ThenDelta))
+		encoder.serializeEncoderInt(int64(op.ElseDelta))
 	}
 	lineMng := &prgrm.CxIrState.CXLineMng
 	return serializeManager(encoder, lineMng.CXLineMngSlot, serializeManagerSlots{
@@ -933,16 +933,16 @@ func deserializeExpressions(prgrm *CXProgram, decoder *serializeDecoder) {
 			op := &prgrm.CXAtomicOps[i]
 			op.Inputs = deserializeOwnedStruct(decoder)
 			op.Outputs = deserializeOwnedStruct(decoder)
-			op.Operator = CXFunctionGid(decoder.serializeDecoderInt())
-			op.Function = CXFunctionGid(decoder.serializeDecoderInt())
-			if !serializeFunctionGidValid(prgrm, op.Operator) || !serializeFunctionGidValid(prgrm, op.Function) {
-				decoder.serializeDecoderFailWith(serializeFailureExpressionFunction, i, int64(op.Operator), int64(op.Function))
+			op.Callee = CXFunctionGid(decoder.serializeDecoderInt())
+			op.EnclosingFunction = CXFunctionGid(decoder.serializeDecoderInt())
+			if !serializeFunctionGidValid(prgrm, op.Callee) || !serializeFunctionGidValid(prgrm, op.EnclosingFunction) {
+				decoder.serializeDecoderFailWith(serializeFailureExpressionFunction, i, int64(op.Callee), int64(op.EnclosingFunction))
 				return
 			}
 			op.Package = CXPackageIndex(decoder.serializeDecoderIntValue())
 			op.Label = stringpool.StringGid(decoder.serializeDecoderInt())
-			op.ThenLines = decoder.serializeDecoderIntValue()
-			op.ElseLines = decoder.serializeDecoderIntValue()
+			op.ThenDelta = decoder.serializeDecoderIntValue()
+			op.ElseDelta = decoder.serializeDecoderIntValue()
 		}
 	}
 	objects, slots := deserializeManager(decoder, serializeNameCXLineMng, func(line *CXLine) {

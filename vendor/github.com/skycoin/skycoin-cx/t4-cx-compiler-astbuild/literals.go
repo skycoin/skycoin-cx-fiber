@@ -92,7 +92,7 @@ func sliceLiteralExpressionOf(prgrm *ast.CXProgram, typeCode valuetypes.Code, st
 			CompileErrorStatementAdd(prgrm, err.Error())
 			return nil
 		}
-		exprAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(exprAtomicOp.Operator)
+		exprAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(exprAtomicOp.Callee)
 
 		exprCXLine, _ := prgrm.PreviousCXLineGet(exprs, i)
 
@@ -135,7 +135,7 @@ func sliceLiteralExpressionOf(prgrm *ast.CXProgram, typeCode valuetypes.Code, st
 			if exprAtomicOpOperator == nil {
 				// then it's a literal
 				opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpAppend))
-				prgrm.CXAtomicOps[symExprAtomicOpIdx].Operator = opIdx
+				prgrm.CXAtomicOps[symExprAtomicOpIdx].Callee = opIdx
 
 				prgrm.CXAtomicOps[symExprAtomicOpIdx].Inputs = nil
 				typeSigIdx := ast.CXTypeSignatureOfCXArgBuilderAlloc(prgrm, symInp)
@@ -214,7 +214,7 @@ func sliceLiteralExpressionOf(prgrm *ast.CXProgram, typeCode valuetypes.Code, st
 
 				result = append(result, expr)
 				opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpAppend))
-				prgrm.CXAtomicOps[symExprAtomicOpIdx].Operator = opIdx
+				prgrm.CXAtomicOps[symExprAtomicOpIdx].Callee = opIdx
 
 				prgrm.CXAtomicOps[symExprAtomicOpIdx].Inputs = nil
 				typeSigIdx = ast.CXTypeSignatureOfCXArgBuilderAlloc(prgrm, symInp)
@@ -359,9 +359,9 @@ func sliceLiteralStructElement(prgrm *ast.CXProgram, strct *ast.CXStruct, elemen
 		return output
 	}
 	switch {
-	case len(prgrm.CXAtomicOps[element[last].Index].OutputsGet(prgrm)) == 0 && prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[element[last].Index].Operator) == nil:
+	case len(prgrm.CXAtomicOps[element[last].Index].OutputsGet(prgrm)) == 0 && prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[element[last].Index].Callee) == nil:
 		// T{} leaves the declared variable zero.
-	case prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[element[last].Index].Operator) == nil:
+	case prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[element[last].Index].Callee) == nil:
 		// A value: elementName = value, which type checks it.
 		value := prgrm.CXAtomicOps[element[last].Index].OutputsGet(prgrm)
 		result = append(result, element[:last]...)
@@ -748,7 +748,7 @@ func arrayLiteralExpressionOf(prgrm *ast.CXProgram, arraySizes []valuetypes.Poin
 			CompileErrorStatementAdd(prgrm, err.Error())
 			return nil
 		}
-		expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+		expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 
 		if expr.TypeArrayLiteral() {
 			expr.ExpressionType = ast.CXExpressionTypeUnused
@@ -801,10 +801,10 @@ func arrayLiteralExpressionOf(prgrm *ast.CXProgram, arraySizes []valuetypes.Poin
 			if expressionOperator == nil {
 				// then it's a literal
 				opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity))
-				prgrm.CXAtomicOps[symExprAtomicOpIdx].Operator = opIdx
+				prgrm.CXAtomicOps[symExprAtomicOpIdx].Callee = opIdx
 				prgrm.CXAtomicOps[symExprAtomicOpIdx].Inputs = expression.Outputs
 			} else {
-				prgrm.CXAtomicOps[symExprAtomicOpIdx].Operator = expression.Operator
+				prgrm.CXAtomicOps[symExprAtomicOpIdx].Callee = expression.Callee
 				prgrm.CXAtomicOps[symExprAtomicOpIdx].Inputs = expression.Inputs
 
 				typeSigIdx := ast.CXTypeSignatureOfCXArgAlloc(prgrm, sym)

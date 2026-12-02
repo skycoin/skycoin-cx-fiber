@@ -88,7 +88,7 @@ func ImageCheckLabelWords(image *Image) int {
 // its memory, code or tables. labels is scratch of ImageCheckLabelWords
 // words, so the check allocates nothing.
 func ImageCheck(image *Image, labels []uint64) ImageCheckProblem {
-	memory := uint64(image.ImageDataStart) + uint64(len(image.ImageData)) + uint64(image.ImageScratchSize)
+	memory := uint64(image.ImageDataStart) + uint64(len(image.ImageData)) + uint64(image.ImageHeapSize) + uint64(image.ImageScratchSize)
 	if image.ImageDataStart < image.ImageStackSize || memory+ImageCheckTailSize > math.MaxUint32 {
 		return ImageCheckProblemLayout
 	}
@@ -175,6 +175,9 @@ func imageCheckFunction(image *Image, function uint32, memory uint64, labels []u
 		switch {
 		case op == OpcodeInvalid || op >= OpcodeCount:
 			return ImageCheckProblemOpcode
+		case OpcodeHeap(op) && image.ImageHeapSize == 0:
+			// An image file holds no heap, see docs/IR.md "Heap".
+			return ImageCheckProblemOpcode
 		case op == OpcodeCallFrame:
 			pending = int64(in.InstrN)
 		case op == OpcodeCallArg:
@@ -198,7 +201,7 @@ func imageCheckFunction(image *Image, function uint32, memory uint64, labels []u
 				return ImageCheckProblemOperation
 			}
 			pending, returned = -1, pending
-		case op == OpcodePrintText:
+		case op == OpcodePrintText, op == OpcodeFormatText, op == OpcodePrintPlan, op == OpcodeFormatPlan:
 			if uint64(in.InstrN)+uint64(in.InstrM) > uint64(len(image.ImageText)) {
 				return ImageCheckProblemText
 			}
@@ -272,7 +275,7 @@ func (operands imageCheckOperands) instrValid(in *Instr) bool {
 		return operands.scalarsValid(in, scalarA) && operands.operandValid(in, c, n, false)
 	case op == OpcodeAddressStore:
 		return operands.operandValid(in, a, n, false) && operands.scalarsValid(in, scalarC)
-	case op == OpcodeJumpIf, op == OpcodePrintValue, op == OpcodePrintStr:
+	case op == OpcodeJumpIf, op == OpcodePrintValue, op == OpcodePrintStr, op == OpcodeFormatValue, op == OpcodeFormatStr, op == OpcodePrintPlan, op == OpcodeFormatPlan:
 		return operands.scalarsValid(in, scalarA)
 	case op == OpcodeAddressIndexStatic:
 		return operands.scalarsValid(in, scalarB|scalarC)
@@ -282,6 +285,24 @@ func (operands imageCheckOperands) instrValid(in *Instr) bool {
 		return operands.scalarsValid(in, scalarA|scalarC)
 	case op == OpcodeAddressOf:
 		return operands.scalarsValid(in, scalarC)
+	case op == OpcodeAddressSliceIndexStatic, op == OpcodeAddressSliceIndex, op == OpcodeSliceAppend:
+		return operands.scalarsValid(in, scalarA|scalarB|scalarC)
+	case op == OpcodeSliceLength, op == OpcodeStrLength, op == OpcodeStrParseI32, op == OpcodeStrParseI64, op == OpcodeStrParseF64, op == OpcodeSliceOfStr:
+		return operands.scalarsValid(in, scalarA|scalarC)
+	case op == OpcodeStrEqual, op == OpcodeStrEqualByPointer, op == OpcodeStrOrdering, op == OpcodeTestStrEqual, op == OpcodeStrConcatenation, op == OpcodeStrIndex, op == OpcodeFormatSubstr:
+		return operands.scalarsValid(in, scalarA|scalarB|scalarC)
+	case op == OpcodeStrOfFormat:
+		return operands.scalarsValid(in, scalarC)
+	case op == OpcodeTimeUnixNano, op == OpcodeTimeUnixMilli:
+		return operands.scalarsValid(in, scalarC)
+	case op == OpcodeOsExit:
+		return operands.scalarsValid(in, scalarA)
+	case op == OpcodeI32Constant:
+		return operands.scalarsValid(in, scalarC)
+	case op == OpcodeHeapEscapedAllocate:
+		return operands.scalarsValid(in, scalarA)
+	case op == OpcodeHeapCollect:
+		return true
 	case op >= OpcodeBoolNot && op < OpcodeCount:
 		return operands.scalarsValid(in, scalarA|scalarB|scalarC)
 	}

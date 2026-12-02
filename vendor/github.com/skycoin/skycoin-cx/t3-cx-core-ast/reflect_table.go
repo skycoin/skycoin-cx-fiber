@@ -72,8 +72,8 @@ func ReflectTableBuild(prgrm *CXProgram) ReflectTable {
 			if err != nil {
 				continue
 			}
-			operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Operator)
-			if operator == nil || operator.AtomicOPCode != opcodetable.OpcodeReflectCxTypeOfValueGet {
+			operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Callee)
+			if operator == nil || operator.Opcode != opcodetable.OpcodeReflectCxTypeOfValueGet {
 				continue
 			}
 			inputs := cxAtomicOp.InputsGet(prgrm)

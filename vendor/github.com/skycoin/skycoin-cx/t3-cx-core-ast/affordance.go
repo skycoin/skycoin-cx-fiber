@@ -212,8 +212,8 @@ func affordanceVariableBytes(prgrm *CXProgram, value AffordanceValue) ([]byte, b
 	var framePointer valuetypes.Pointer
 	if value.AffordanceValueKind == AffordanceKindLocal {
 		found := false
-		for call := int(prgrm.CallCounter); call >= 0 && call < len(prgrm.CallStack); call-- {
-			operator := prgrm.CallStack[call].Operator
+		for call := int(prgrm.CallStackTop); call >= 0 && call < len(prgrm.CallStack); call-- {
+			operator := prgrm.CallStack[call].Function
 			if operator != CXFunctionGidNil && CXFunctionGidSlot(operator) == uint32(value.AffordanceValueTarget) {
 				framePointer = prgrm.CallStack[call].FramePointer
 				found = true

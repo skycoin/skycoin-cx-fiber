@@ -102,7 +102,7 @@ func errorCode(r interface{}) int {
 // runtimeErrorRecordSet records the panic value r with the call the program
 // stopped in. stackPrint is false for an overflow at the entry point.
 func runtimeErrorRecordSet(prgrm *CXProgram, r interface{}, stackPrint bool, defaultError int) {
-	call := prgrm.CallStack[prgrm.CallCounter]
+	call := prgrm.CallStack[prgrm.CallStackTop]
 	code := errorCode(r)
 	if code == valuetypes.CXRuntimeError {
 		code = defaultError
@@ -112,8 +112,8 @@ func runtimeErrorRecordSet(prgrm *CXProgram, r interface{}, stackPrint bool, def
 	record.RuntimeErrorRecordRaised = true
 	record.RuntimeErrorRecordCode = code
 	record.RuntimeErrorRecordPanicValue = r
-	record.RuntimeErrorRecordCall = prgrm.CallCounter
-	record.RuntimeErrorRecordLine = call.Line
+	record.RuntimeErrorRecordCall = prgrm.CallStackTop
+	record.RuntimeErrorRecordLine = call.ExpressionIndex
 	record.RuntimeErrorRecordStackPrint = stackPrint
 
 	// The Go stack of the panic exists only here, so it is printed here.

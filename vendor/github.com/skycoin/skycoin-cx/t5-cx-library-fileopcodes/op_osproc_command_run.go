@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-gidtag"
+	hosttrace "github.com/skycoin/skycoin-cx/t1-cx-runtime-hosttrace"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 )
 
@@ -201,15 +202,24 @@ func commandRunOutputTrimmed(output []byte, maxSize int32) []byte {
 // VIOLATION VMALLOC-018: a system library call allocates in Go and the OS, #407.
 func OpOsprocRunOutputSplit(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
 	var stdout, stderr bytes.Buffer
+	sink := OsprocLibrary.OsprocLibraryTraceSink
+	var start time.Time
+	if sink != nil {
+		start = time.Now()
+	}
 	runError, exitCode := int32(OsprocRunUnsupported), int32(0)
 	if commandRunSupported() {
 		runError, exitCode = commandRunBlocking(prgrm, inputs, &stdout, &stderr)
 	}
 	maxSize := inputs[1].I32Get(prgrm)
+	stdoutBytes, stderrBytes := commandRunOutputTrimmed(stdout.Bytes(), maxSize), commandRunOutputTrimmed(stderr.Bytes(), maxSize)
+	if sink != nil {
+		sink.TraceProgramRunWrite(&hosttrace.TraceProgramRun{TraceProgramRunStartNano: start.UnixNano(), TraceProgramRunDurationNano: int64(time.Since(start)), TraceProgramRunCommand: inputs[0].StrBytesGet(prgrm), TraceProgramRunDirectory: inputs[3].StrBytesGet(prgrm), TraceProgramRunError: runError, TraceProgramRunExitCode: exitCode, TraceProgramRunOutput: stdoutBytes, TraceProgramRunStderr: stderrBytes})
+	}
 	outputs[0].I32Set(prgrm, runError)
 	outputs[1].I32Set(prgrm, exitCode)
-	outputs[2].StrBytesSet(prgrm, commandRunOutputTrimmed(stdout.Bytes(), maxSize))
-	outputs[3].StrBytesSet(prgrm, commandRunOutputTrimmed(stderr.Bytes(), maxSize))
+	outputs[2].StrBytesSet(prgrm, stdoutBytes)
+	outputs[3].StrBytesSet(prgrm, stderrBytes)
 }
 
 // commandRunBlocking runs the command of osproc.RunOutputSplit to its end or its

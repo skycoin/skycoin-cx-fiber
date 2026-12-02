@@ -193,13 +193,13 @@ func nativeArgCopy(arg *CXArgument) *CXArgument {
 // NativeFunctionInArrayAdd allocates the function a call of the native fn
 // calls, and returns its Gid.
 func (cxprogram *CXProgram) NativeFunctionInArrayAdd(fn *CXNativeFunction) CXFunctionGid {
-	if fn.AtomicOPCode == opcodetable.OpLibraryCall {
+	if fn.Opcode == opcodetable.OpLibraryCall {
 		cxprogram.ProgramLibrariesUsed[fn.LibraryNumber] = true
-	} else if library := opcodetable.OpcodeLibraryOf(fn.AtomicOPCode); library != 0 {
+	} else if library := opcodetable.OpcodeLibraryOf(fn.Opcode); library != 0 {
 		cxprogram.ProgramLibrariesUsed[library] = true
 	}
 	gid, fnNative := cxprogram.CXProgramFunctionAlloc()
-	fnNative.AtomicOPCode = fn.AtomicOPCode
+	fnNative.Opcode = fn.Opcode
 	fnNative.LibraryNumber = fn.LibraryNumber
 	fnNative.LibraryFunctionNumber = fn.LibraryFunctionNumber
 	// OBJMODEL: state.CXStructMng.CXStructAlloc(), phase 4 #336.
@@ -366,6 +366,11 @@ func (cxprogram *CXProgram) CXTypeSignatureFromArrayGet(index CXTypeSignatureInd
 		panic(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureIndex, int(index)})
 	}
 
+	// A Gid made from the slot's own generation can only fail on liveness,
+	// so only that is checked before the slot is read (#417).
+	if live := typeSignatureMng.CXTypeSignatureMngLive; uint64(index) < uint64(len(live)) && live[index] {
+		return typeSignatureMng.CXTypeSignatureMngSlot(uint32(index))
+	}
 	gid := objmodel.GidCompose(CXTypeSignatureGidTypeTag, typeSignatureMng.CXTypeSignatureMngGenerations[index], uint32(index))
 	return typeSignatureMng.CXTypeSignatureGet(CXTypeSignatureGid(gid))
 }
@@ -783,7 +788,7 @@ func (cxprogram *CXProgram) FunctionGet(fnName stringpool.StringGid, pkgName str
 // TODO: What does this do?
 // TODO: Only used in OpJmp
 func (cxprogram *CXProgram) CurrentCallGet() *CXCall {
-	return &cxprogram.CallStack[cxprogram.CallCounter]
+	return &cxprogram.CallStack[cxprogram.CallStackTop]
 }
 
 // GlobalGet ...

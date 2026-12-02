@@ -11,7 +11,7 @@ import (
 // function without a name lookup at run time (#432). An argument that is not
 // a function name is a compile error.
 func functionReferenceInputsResolve(prgrm *ast.CXProgram, expression *ast.CXAtomicOperator) {
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	if operator == nil || !operator.BuiltIn() || expression.Inputs == nil {
 		return
 	}

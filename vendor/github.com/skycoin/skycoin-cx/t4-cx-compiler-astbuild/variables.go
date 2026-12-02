@@ -13,7 +13,7 @@ func globalInitializerResolve(prgrm *ast.CXProgram, initializer []ast.CXExpressi
 	glbl := prgrm.CXTypeSignatureFromArrayGet(glblIdx)
 	defer prgrm.CXProgramGlobalInitializerAdd(prgrm.CurrentPackage, glbl.Name, start)
 	initializerExpressionIdx := initializer[len(initializer)-1].Index
-	initializerExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[initializerExpressionIdx].Operator)
+	initializerExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[initializerExpressionIdx].Callee)
 	// then we just re-assign offsets
 	if initializerExpressionOperator == nil {
 		// then it's a literal
@@ -23,7 +23,7 @@ func globalInitializerResolve(prgrm *ast.CXProgram, initializer []ast.CXExpressi
 
 		prgrm.CXAtomicOps[initializerExpressionIdx].OutputAdd(prgrm, glblIdx)
 		opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity))
-		prgrm.CXAtomicOps[initializerExpressionIdx].Operator = opIdx
+		prgrm.CXAtomicOps[initializerExpressionIdx].Callee = opIdx
 
 		//add intialization statements, to array
 		prgrm.SysInitExpressions = append(prgrm.SysInitExpressions, initializer...)
@@ -310,7 +310,7 @@ func localInitializationResolve(prgrm *ast.CXProgram, pkg *ast.CXPackage, initia
 		return
 	}
 
-	initializerExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(initializerExpression.Operator)
+	initializerExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(initializerExpression.Callee)
 	if initializerExpressionOperator == nil {
 		// THEN it's a literal, e.g. var foo i32 = 10;
 
@@ -632,7 +632,7 @@ func globalsDeclareResults(prgrm *ast.CXProgram, names []*ast.CXArgument, spec *
 	}
 	value := values[0]
 	call := &prgrm.CXAtomicOps[value[len(value)-1].Index]
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(call.Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(call.Callee)
 	results := 1
 	if operator != nil && len(call.OutputsGet(prgrm)) == 0 {
 		results = len(operator.OutputsGet(prgrm))

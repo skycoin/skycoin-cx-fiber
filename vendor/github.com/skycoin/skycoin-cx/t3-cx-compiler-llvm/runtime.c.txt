@@ -476,6 +476,55 @@ void cx_rt_stop(int32_t code, const char *text) {
 	CX_RT_EXIT(code);
 }
 
+// The native stack guard of decision D143. A function in or reaching a cycle
+// of calls stops the run when its stack pointer is below cx_rt_stack_limit,
+// which cx_rt_stack_start sets to the stack base of the entry less the byte
+// budget. A budget of 0 is 7/8 of the stack of the main thread: the soft
+// RLIMIT_STACK on POSIX (8 MiB when unlimited), the 1 MiB that the Windows
+// linkers reserve by default, or CX_RT_STACK_SIZE for wasm and TinyGo off
+// Linux. TinyGo on Linux runs main on the main thread.
+#if !defined(_WIN32) && !defined(__wasm__) && (!defined(CX_RT_TINYGO) || defined(__linux__))
+#define CX_RT_STACK_RLIMIT
+#include <sys/resource.h>
+#endif
+#ifndef CX_RT_STACK_SIZE
+#define CX_RT_STACK_SIZE 65536
+#endif
+uint64_t cx_rt_stack_limit;
+static uint64_t stackBudget;
+
+static uint64_t stackBudgetDefault(void) {
+	uint64_t size = (uint64_t)8 << 20;
+#if defined(CX_RT_STACK_RLIMIT)
+	struct rlimit limit;
+	if (getrlimit(RLIMIT_STACK, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY)
+		size = (uint64_t)limit.rlim_cur;
+#elif defined(_WIN32)
+	size = (uint64_t)1 << 20;
+#else
+	size = CX_RT_STACK_SIZE;
+#endif
+	return size / 8 * 7;
+}
+
+void cx_rt_stack_start(char *base, uint64_t budget) {
+	stackBudget = budget ? budget : stackBudgetDefault();
+	uint64_t at = (uint64_t)(uintptr_t)base;
+	cx_rt_stack_limit = at > stackBudget ? at - stackBudget : 0;
+}
+
+// cx_rt_stack_stop prints the stack overflow line of vm with the byte limit
+// and ends the run as cx_rt_stop does.
+void cx_rt_stack_stop(int32_t code, const char *text) {
+	put(text, strlen(text));
+	put(", native stack limit ", 21);
+	putU64(stackBudget);
+	put(" bytes\n", 7);
+	flush();
+	outputWait();
+	CX_RT_EXIT(code);
+}
+
 int32_t cx_rt_finish(int32_t assertCode) {
 	flush();
 	outputWait();

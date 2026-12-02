@@ -131,7 +131,7 @@ func buildStrFunctions(prgrm *CXProgram, pkg *CXPackage, ast1 *string) {
 				continue
 			}
 
-			cxAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Operator)
+			callee := prgrm.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Callee)
 			// Adding label in case a `goto` statement was used for the expression.
 			if cxAtomicOp.Label != stringpool.StringGidNil {
 				lbl = " <<" + prgrm.CXProgramNameText(cxAtomicOp.Label) + ">>"
@@ -140,12 +140,12 @@ func buildStrFunctions(prgrm *CXProgram, pkg *CXPackage, ast1 *string) {
 			}
 
 			// Determining operator's name.
-			if cxAtomicOpOperator != nil {
-				if cxAtomicOpOperator.BuiltIn() {
+			if callee != nil {
+				if callee.BuiltIn() {
 
-					opName1 = cxAtomicOpOperator.BuiltInName()
+					opName1 = callee.BuiltInName()
 				} else {
-					opName1 = prgrm.CXProgramNameText(cxAtomicOpOperator.Name)
+					opName1 = prgrm.CXProgramNameText(callee.Name)
 				}
 			}
 
@@ -160,7 +160,7 @@ func buildStrFunctions(prgrm *CXProgram, pkg *CXPackage, ast1 *string) {
 					k,
 					cxLine.LineNumber,
 					strings.TrimSpace(prgrm.CXProgramNameText(cxLine.LineStr)))
-			} else if cxAtomicOpOperator != nil {
+			} else if callee != nil {
 				assignOp := ""
 				if outs.Len() > 0 {
 					assignOp = " = "

@@ -246,9 +246,9 @@ func OpI32JmpEq(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValu
 
 	res := inputs[0].I32Get(prgrm) == inputs[1].I32Get(prgrm)
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -266,9 +266,9 @@ func OpI32JmpUnEq(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVa
 
 	res := inputs[0].I32Get(prgrm) != inputs[1].I32Get(prgrm)
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -286,9 +286,9 @@ func OpI32JmpGt(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValu
 
 	res := inputs[0].I32Get(prgrm) > inputs[1].I32Get(prgrm)
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -306,9 +306,9 @@ func OpI32JmpGtEq(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVa
 
 	res := inputs[0].I32Get(prgrm) >= inputs[1].I32Get(prgrm)
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -326,9 +326,9 @@ func OpI32JmpLt(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValu
 
 	res := inputs[0].I32Get(prgrm) < inputs[1].I32Get(prgrm)
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -346,9 +346,9 @@ func OpI32JmpLtEq(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVa
 
 	res := inputs[0].I32Get(prgrm) <= inputs[1].I32Get(prgrm)
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -366,9 +366,9 @@ func OpI32JmpZero(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXVa
 
 	res := inputs[0].I32Get(prgrm) == 0
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -386,9 +386,9 @@ func OpI32JmpNotZero(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.C
 
 	res := inputs[0].I32Get(prgrm) != 0
 	if res {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 

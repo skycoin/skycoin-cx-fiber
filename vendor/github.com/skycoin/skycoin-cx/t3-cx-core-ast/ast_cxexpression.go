@@ -56,8 +56,8 @@ func (cxe CXExpression) BreakOperator(prgrm *CXProgram) bool {
 		panic(err)
 	}
 
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
-	return expressionOperator != nil && expressionOperator.AtomicOPCode == opcodetable.OpBreak
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
+	return expressionOperator != nil && expressionOperator.Opcode == opcodetable.OpBreak
 }
 
 // ContinueOperator checks if expression type is continue
@@ -69,8 +69,8 @@ func (cxe CXExpression) ContinueOperator(prgrm *CXProgram) bool {
 		panic(err)
 	}
 
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
-	return expressionOperator != nil && expressionOperator.AtomicOPCode == opcodetable.OpContinue
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
+	return expressionOperator != nil && expressionOperator.Opcode == opcodetable.OpContinue
 }
 
 // UndTyped checks if expression type is und type
@@ -82,8 +82,8 @@ func (cxe CXExpression) UndTyped(prgrm *CXProgram) bool {
 		panic(err)
 	}
 
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
-	return expressionOperator != nil && OpcodeOperator(expressionOperator.AtomicOPCode)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
+	return expressionOperator != nil && OpcodeOperator(expressionOperator.Opcode)
 
 }
 

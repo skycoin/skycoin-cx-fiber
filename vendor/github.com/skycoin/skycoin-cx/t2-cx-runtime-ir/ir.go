@@ -5,6 +5,8 @@
 package ir
 
 import (
+	"unsafe"
+
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t0-cx-runtime-output"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
@@ -26,8 +28,11 @@ type Instr struct {
 	InstrAux    uint32
 }
 
-// InstrSize is the size of an Instr in bytes, checked by a test.
+// InstrSize is the size of an Instr in bytes.
 const InstrSize = 32
+
+// The build fails here when Instr is not InstrSize bytes (#418).
+var _ = [1]struct{}{}[unsafe.Sizeof(Instr{})-InstrSize]
 
 // InstrMode holds one bit per operand. A set bit makes the operand relative
 // to the frame pointer, a clear bit makes it an absolute address.
@@ -93,7 +98,8 @@ type Func struct {
 // Image is a program ready to run. ImageFuncs is indexed like the compiler's
 // function list, so a function id is the same in both. Memory is the stack,
 // ImageStackSize bytes from 0, then ImageData at ImageDataStart, then
-// ImageScratchSize bytes of scratch that only the machine sees. The scratch
+// ImageHeapSize bytes of heap, then ImageScratchSize bytes of scratch that
+// only the machine sees. The scratch
 // holds computed addresses and loaded values for one expression at a time.
 // ImageText holds the constant bytes OpcodePrintText writes. An entry is a
 // function id or ImageFuncNone. ImageFuncNames[i] names ImageFuncs[i].
@@ -115,6 +121,13 @@ type Image struct {
 	ImageLocalNames  []string
 	ImageReadOnly    []Span
 
+	// ImageHeapSize is the heap cap, the bytes after the data segment the heap
+	// grows to, and 0 for an image that never allocates. ImageHeapSizeInit is
+	// opcodetable.HeapSizeInit when it was lowered, the first heap size and the
+	// floor a collection shrinks the heap to.
+	ImageHeapSize     uint32
+	ImageHeapSizeInit uint32
+
 	// ImageOperationsEnabled holds the library opcodes the run may call, as
 	// CXProgram.ProgramOperationsEnabled. The loader refuses an image that
 	// uses one outside it, so no instruction checks it (decision D119).
@@ -127,9 +140,14 @@ type Image struct {
 }
 
 // ImageDataEnd returns the first byte after the data segment, where the
-// scratch starts.
+// heap starts.
 func ImageDataEnd(image *Image) uint32 {
 	return image.ImageDataStart + uint32(len(image.ImageData))
+}
+
+// ImageScratchStart returns the first byte of the scratch, after the heap.
+func ImageScratchStart(image *Image) uint32 {
+	return ImageDataEnd(image) + image.ImageHeapSize
 }
 
 // PrintStrMode is how OpcodePrintStr writes a str.
@@ -140,6 +158,41 @@ const (
 	PrintStrModeRaw PrintStrMode = iota
 	// PrintStrModeLine writes the bytes and a new line, string.PrintLine.
 	PrintStrModeLine
+)
+
+// PrintPlanKind is the kind of a node of a print plan, how OpcodePrintPlan
+// and OpcodeFormatPlan print a whole value with printf %v, as
+// PrintableValueAppend does. A plan lies in ImageText: a byte that is 1 when
+// operand A holds the address of the value rather than being it, a uint32
+// added to that address, then one node. Every node is its kind byte, the
+// uint32 offset after the header where the node ends, then its fields, all
+// little endian. See docs/IR.md "Strings and print plans".
+type PrintPlanKind uint8
+
+const (
+	// PrintPlanKindAtomic prints the value of the types.Code byte that follows.
+	PrintPlanKindAtomic PrintPlanKind = iota + 1
+	// PrintPlanKindPointer prints the pointer at the address, or <nil>.
+	PrintPlanKindPointer
+	// PrintPlanKindAddress prints the address itself, &v of a value.
+	PrintPlanKindAddress
+	// PrintPlanKindAmpersand prints & and then its child node.
+	PrintPlanKindAmpersand
+	// PrintPlanKindArray prints uint32 count elements of the child node,
+	// uint32 stride bytes apart, then a separator byte, 1 for a space.
+	PrintPlanKindArray
+	// PrintPlanKindSlice is PrintPlanKindArray for the slice whose pointer
+	// is at the address, its stride and separator byte before the child.
+	PrintPlanKindSlice
+	// PrintPlanKindStruct prints uint32 count fields as {name: value, ...},
+	// each a uint32 name length, the name, a uint32 offset and its node.
+	PrintPlanKindStruct
+	// PrintPlanKindStructPointer prints the struct of uint32 size bytes the
+	// pointer at the address points to as &{...}, or <nil>.
+	PrintPlanKindStructPointer
+	// PrintPlanKindReference prints the node at the uint32 offset that
+	// follows, a struct a field points back to.
+	PrintPlanKindReference
 )
 
 // ImageFuncNone is the entry id of a missing entry function.
@@ -225,8 +278,98 @@ const (
 	// OpcodeAddressOf writes the address A as a pointer at C.
 	OpcodeAddressOf
 	// OpcodeAddressPointer writes the address in slot A plus M as a pointer
-	// at C.
+	// at C. With N set, an address inside a heap object becomes a pointer to
+	// the object header, as PointerOfAddress makes it.
 	OpcodeAddressPointer
+	// OpcodeI32Constant writes M as an i32 at C, the length of an array.
+	OpcodeI32Constant
+	// OpcodeStrLength writes the byte length of the str at A as an i32 at C.
+	OpcodeStrLength
+	// OpcodeStrEqual writes at C whether the strs at A and B hold the same
+	// bytes, as string.EqualityByByteValue.
+	OpcodeStrEqual
+	// OpcodeStrEqualByPointer writes at C whether the strs at A and B are the
+	// same object, as string.EqualityByHeapPointer.
+	OpcodeStrEqualByPointer
+	// OpcodeStrOrdering writes at C the i32 bytes.Compare gives for the strs at
+	// A and B, as string.OrderingByByteValue.
+	OpcodeStrOrdering
+	// OpcodeTestStrEqual is OpcodeTestEqual for the bytes of the strs at A
+	// and B, as test compares two strs.
+	OpcodeTestStrEqual
+	// OpcodeStrIndex writes at C the i32 byte index of the first str at B in
+	// the str at A, or -1, as string.ByteIndexOfFirstSubstring.
+	OpcodeStrIndex
+	// OpcodeStrParseI32, OpcodeStrParseI64 and OpcodeStrParseF64 write at C
+	// the number the str at A holds, as string.ParseDecimalI32,
+	// string.ParseDecimalI64 and string.ParseFloatF64. Text that is not one
+	// is StopStrParseInvalid.
+	OpcodeStrParseI32
+	OpcodeStrParseI64
+	OpcodeStrParseF64
+	// The host opcodes read the clock of the host or end the run, see docs/IR.md
+	// "Host calls". cx build --target=llvm refuses them.
+	//
+	// OpcodeTimeUnixNano and OpcodeTimeUnixMilli write at C the i64 time of the
+	// host clock, as time.UnixNano and time.UnixMilli.
+	OpcodeTimeUnixNano
+	OpcodeTimeUnixMilli
+	// OpcodeOsExit ends the run with the i32 exit code at A, as os.Exit, once
+	// the output before it is written. It is StopProgramExit.
+	OpcodeOsExit
+
+	// The slice and heap opcodes, see docs/IR.md "Heap". The heap starts at
+	// the end of the data segment, as Heap.StartsAt of the old loop, and an
+	// object is ObjectHeaderSize bytes of header and then its payload. A
+	// slice object holds its capacity and length after the header and then
+	// its elements.
+	//
+	// OpcodeAddressSliceIndexStatic writes to slot C the address of element
+	// i32 B of the slice whose object pointer is at A, N bytes per element.
+	// An index below 0 or not below the length stops the run, as
+	// finalOffsetSliceIndexes does. A nil slice has length 0.
+	OpcodeAddressSliceIndexStatic
+	// OpcodeAddressSliceIndex is OpcodeAddressSliceIndexStatic for the slice
+	// pointer at the address in slot A plus M.
+	OpcodeAddressSliceIndex
+	// OpcodeSliceLength writes the length of the slice whose pointer is at A
+	// as an i32 at C.
+	OpcodeSliceLength
+	// OpcodeSliceAppend appends M elements of N bytes from B to the slice
+	// whose pointer is at A and writes the pointer of the result at C, as
+	// OpSliceAppend does. A slice without room is copied to a new object.
+	OpcodeSliceAppend
+	// OpcodeHeapEscapedAllocate writes a new zeroed object of N payload
+	// bytes to the pointer slot A of an escaped local, as EscapedAllocate.
+	OpcodeHeapEscapedAllocate
+	// OpcodeHeapCollect ends an expression that allocates. It collects
+	// the heap when the bytes allocated since the last collection pass the
+	// limit, as the tick of the old loop does after the same expression.
+	OpcodeHeapCollect
+	// OpcodeStrConcatenation writes at C a new str of the bytes of the str
+	// at A and then those of the str at B, as string.Concatenation.
+	OpcodeStrConcatenation
+	// OpcodeSliceOfStr writes at C a new []ui8 of the bytes of the str at A,
+	// or a nil slice for an empty str, as string.BytesOfString.
+	OpcodeSliceOfStr
+	// OpcodeFormatText, OpcodeFormatValue and OpcodeFormatStr are
+	// OpcodePrintText, OpcodePrintValue and OpcodePrintStr in PrintStrModeRaw
+	// writing to the format buffer of sprintf instead of the output.
+	// OpcodeStrOfFormat writes at C a new str of the format buffer and
+	// empties it, as sprintf does.
+	OpcodeFormatText
+	OpcodeFormatValue
+	OpcodeFormatStr
+	// OpcodeFormatSubstr writes bytes i32 B to i32 C of the str at A to the
+	// format buffer, as string.SubstringByByteRange reads them. A range outside
+	// the str is StopIndexOutOfRange.
+	OpcodeFormatSubstr
+	OpcodeStrOfFormat
+	// OpcodePrintPlan prints a whole value with the print plan of M bytes of
+	// ImageText from N, see PrintPlanKind. OpcodeFormatPlan writes it to the
+	// format buffer of sprintf. The value is at A, or at the address in A.
+	OpcodePrintPlan
+	OpcodeFormatPlan
 	// OpcodePrintText writes M bytes of ImageText from N to the output.
 	OpcodePrintText
 	// OpcodePrintValue writes the value at A, of types.Code M, to the
@@ -273,6 +416,19 @@ const (
 	OpcodeFileClose
 	OpcodeFileSeek
 	OpcodeFileSync
+	// OpcodeFileCreate, OpcodeFileReadAllText, OpcodeFileWriteStr,
+	// OpcodeFileWriteUI8Slice and OpcodeFileRemove are os.Create, os.ReadAllText,
+	// os.WriteStr, os.WriteUI8Slice and os.Remove, host commands on MachineHostProvider after the path
+	// check of the old loop. OpcodeFileReadAllText writes its str to the heap.
+	OpcodeFileCreate
+	OpcodeFileReadAllText
+	OpcodeFileWriteStr
+	OpcodeFileWriteUI8Slice
+	OpcodeFileRemove
+	// OpcodeOsprocRun is osproc.Run, which MachineProgramRun of the host runs.
+	// Its output str goes to the heap. It has no language opcode of its own,
+	// so an image file or a cxir run refuses it.
+	OpcodeOsprocRun
 	// OpcodeTerminalArgCount, OpcodeTerminalArgRead and
 	// OpcodeTerminalInputLineRead read the program arguments and standard
 	// input, decision D142.
@@ -798,4 +954,40 @@ const (
 // OpcodeCompiler reports whether op is an opcode of the compiler library.
 func OpcodeCompiler(op Opcode) bool {
 	return op >= OpcodeCompilerFirst && op <= OpcodeCompilerLast
+}
+
+// OpcodeStrFirst and OpcodeStrLast bound the str opcodes that allocate
+// nothing, which have no native form yet.
+const (
+	OpcodeStrFirst = OpcodeStrLength
+	OpcodeStrLast  = OpcodeStrParseF64
+)
+
+// OpcodeStr reports whether op is a str opcode that allocates nothing.
+func OpcodeStr(op Opcode) bool {
+	return op >= OpcodeStrFirst && op <= OpcodeStrLast
+}
+
+// OpcodeHostFirst and OpcodeHostLast bound the host opcodes, which have no
+// native form.
+const (
+	OpcodeHostFirst = OpcodeTimeUnixNano
+	OpcodeHostLast  = OpcodeOsExit
+)
+
+// OpcodeHost reports whether op reads the clock of the host or ends the run.
+func OpcodeHost(op Opcode) bool {
+	return op >= OpcodeHostFirst && op <= OpcodeHostLast
+}
+
+// OpcodeHeapFirst and OpcodeHeapLast bound the slice and heap opcodes, which
+// need an image with a heap.
+const (
+	OpcodeHeapFirst = OpcodeAddressSliceIndexStatic
+	OpcodeHeapLast  = OpcodeFormatPlan
+)
+
+// OpcodeHeap reports whether op is a slice or heap opcode.
+func OpcodeHeap(op Opcode) bool {
+	return op >= OpcodeHeapFirst && op <= OpcodeHeapLast
 }

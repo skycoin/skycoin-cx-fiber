@@ -66,7 +66,7 @@ func printerStackAtomicOp(cxprogram *ast.CXProgram, expr *ast.CXExpression) (*as
 	if err != nil {
 		panic(err)
 	}
-	return cxAtomicOp, cxprogram.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Operator)
+	return cxAtomicOp, cxprogram.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Callee)
 }
 
 // printerStackShownBefore reports whether a variable named as sig is an
@@ -110,8 +110,8 @@ func StackPrint(cxprogram *ast.CXProgram) {
 	// we're going backwards in the stack
 	fp := cxprogram.Stack.Pointer
 
-	for c := cxprogram.CallCounter; c != valuetypes.InvalidPointer; c-- {
-		op := cxprogram.CxIrState.CXFunctionMng.CXFunctionGet(cxprogram.CallStack[c].Operator)
+	for c := cxprogram.CallStackTop; c != valuetypes.InvalidPointer; c-- {
+		op := cxprogram.CxIrState.CXFunctionMng.CXFunctionGet(cxprogram.CallStack[c].Function)
 		fp -= op.Size
 		opName := cxprogram.CXProgramNameBytes(op.Name)
 

@@ -116,7 +116,7 @@ func chainTestCxBuild(t *testing.T) string {
 		if runtime.GOOS == "windows" {
 			chainTestCxPath += ".exe"
 		}
-		output, err := exec.Command("go", "build", "-o", chainTestCxPath, "github.com/skycoin/skycoin-cx/t11-cx-command-cx").CombinedOutput()
+		output, err := exec.Command("go", "build", "-o", chainTestCxPath, "github.com/skycoin/skycoin-cx").CombinedOutput()
 		if err != nil {
 			chainTestCxError = err
 			chainTestCxPath = string(output)

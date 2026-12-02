@@ -3,10 +3,10 @@ package ast
 // CXNativeFunction is used to represent built-in operations.
 type CXNativeFunction struct {
 	// Metadata
-	AtomicOPCode int
+	Opcode int
 
 	// LibraryNumber and LibraryFunctionNumber name the system library function
-	// an AtomicOPCode of constants.OpLibraryCall calls, and are 0 otherwise.
+	// an Opcode of constants.OpLibraryCall calls, and are 0 otherwise.
 	LibraryNumber         int
 	LibraryFunctionNumber int
 

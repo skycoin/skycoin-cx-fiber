@@ -27,6 +27,7 @@ type CXArgument struct {
 	// `Lengths` only determines the number of dimensions and the
 	// sizes are all equal to 0 (these 0s are not used for any
 	// computation).
+	// VIOLATION VMSIZE-019: a slice read by the slice tests and dereference sizes, #418.
 	Lengths []valuetypes.Pointer
 
 	// DereferenceOperations is a slice of integers where each
@@ -36,6 +37,7 @@ type CXArgument struct {
 	// TotalSize` as an address in memory, and we use that address
 	// to find the desired value (the referenced
 	// value).
+	// VIOLATION VMSIZE-020: a slice read for every deprecated argument operand, #418.
 	DereferenceOperations []int
 
 	// DeclarationSpecifiers is a slice of integers where each
@@ -51,6 +53,7 @@ type CXArgument struct {
 	// `CXArgument` is an index or a slice. The elements of
 	// `Indexes` can be any `CXArgument` (for example, literals
 	// and variables).
+	// VIOLATION VMSIZE-022: a slice read for every indexed operand, #418.
 	Indexes []CXTypeSignatureIndex
 
 	// Fields stores what fields are being accessed from the
@@ -58,6 +61,7 @@ type CXArgument struct {
 	// `DereferenceOperations` is found, we consume a field from
 	// `Field` to determine the new offset to the desired
 	// value.
+	// VIOLATION VMSIZE-023: a slice read for every deprecated argument operand, #418.
 	Fields []CXArgumentIndex
 
 	// Inputs defines the input parameters of a first-class
@@ -99,6 +103,7 @@ type CXArgument struct {
 
 	// OBJMODEL: CXStructGid, phase 5 #337.
 	// Now a pointer at rest, site S0067.
+	// VIOLATION VMSIZE-025: a pointer read for sizes, #418.
 	StructType         *CXStruct
 	PreviouslyDeclared bool
 }

@@ -16,6 +16,7 @@ type DereferenceStruct struct {
 
 	// OBJMODEL: no change, the struct lives on the stack of one FinalOffsetGet call.
 	// Site S0366.
+	// VIOLATION VMSIZE-040: a pointer read for every indexed operand, #418.
 	arg         *CXArgument
 	finalOffset valuetypes.Pointer
 	fp          valuetypes.Pointer

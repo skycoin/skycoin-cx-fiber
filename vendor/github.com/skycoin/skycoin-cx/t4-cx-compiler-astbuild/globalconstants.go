@@ -85,12 +85,12 @@ func constantValueRefusal(prgrm *ast.CXProgram, value []ast.CXExpression) string
 		if err != nil {
 			continue
 		}
-		if operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Operator); operator != nil {
+		if operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(atomicOperator.Callee); operator != nil {
 			name := prgrm.CXProgramNameText(operator.Name)
 			if !operator.BuiltIn() {
 				return "it calls " + name
 			}
-			if code := operator.AtomicOPCode; code > 0 {
+			if code := operator.Opcode; code > 0 {
 				if row, found := opcodetable.OpcodeLifecycleLiveByNumber(code); found {
 					name = row.Name
 				}

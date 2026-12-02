@@ -1,0 +1,332 @@
+# The linter set and settings of skycoin/skycoin and skycoin/skywire, with the
+# exclusions below for what a compiler and VM do on purpose.
+version: "2"
+run:
+  concurrency: 4
+  modules-download-mode: vendor
+  issues-exit-code: 1
+  tests: true
+output:
+  formats:
+    text:
+      path: stdout
+      print-linter-name: true
+      print-issued-lines: true
+      colors: true
+linters:
+  default: none
+  enable:
+    - errcheck
+    - gosec
+    - ineffassign
+    - misspell
+    - nakedret
+    - revive
+    - staticcheck
+    - unconvert
+    - unparam
+    - unused
+  settings:
+    errcheck:
+      check-type-assertions: false
+      check-blank: true
+    misspell:
+      locale: US
+    nakedret:
+      max-func-lines: 30
+    unparam:
+      check-exported: false
+    revive:
+      rules:
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: lax
+    # Report a rule that no longer matches, so a fixed file leaves the list.
+    warn-unused: true
+    rules:
+      - linters:
+          - staticcheck
+        text: "QF1003:" # could use tagged switch on errCode (staticcheck)
+      - linters:
+          - staticcheck
+        text: "ST1005:" # error strings should not be capitalized (staticcheck)
+      - linters:
+          - staticcheck
+        text: "QF1001:" # could apply De Morgan's law (staticcheck)
+      - linters:
+          - staticcheck
+        text: "QF1004:" # could use strings.ReplaceAll instead (staticcheck)
+      - linters:
+          - staticcheck
+        text: "QF1012:" # could use fmt.Fprintf instead of WriteString(fmt.Sprintf) (staticcheck)
+      # skycoin-cx only. The VM and its opcodes convert between the fixed width
+      # CX number types on purpose, and a narrowing conversion keeps the low bits.
+      - linters:
+          - gosec
+        text: "G115:"
+      # G104 reports the unchecked errors that errcheck reports.
+      - linters:
+          - gosec
+        text: "G104:"
+      # math/rand backs the CX rand opcodes, the token fuzzer and the program
+      # generator, none of which make secrets.
+      - linters:
+          - gosec
+        text: "G404:"
+      # cx reads the source files, and writes the outputs, that its user names,
+      # with the 0755 and 0644 modes that go build uses.
+      - linters:
+          - gosec
+        text: "G(301|304|306|703):"
+      # cx build --target=llvm runs clang, cx cores runs go, and the CX osproc.Run function runs the
+      # command its program gives, as do osproc.RunOutputSplit and osproc.RunStart. Tests run the cx binaries they build, and
+      # the image-core form the runner CX_EXECUTION_RECORDS_IMAGE_CORE names.
+      - linters:
+          - gosec
+        text: "G(204|702):"
+        path: (_test\.go|t11-cx-command-cx/build_cores\.go|t11-cx-command-cx/build_llvm\.go|t11-cx-command-cx/build_llvm_tinygo\.go|t5-cx-library-fileopcodes/op_osproc_run\.go|t5-cx-library-fileopcodes/op_osproc_command_run\.go)
+      # Tests run the binaries they build on the files they write, in their
+      # own temporary directories.
+      - linters:
+          - gosec
+        text: "G70[23]:"
+        path: _test\.go
+      # The string pool, the program text and the boundary calls of D139 view
+      # bytes as strings without a copy, see docs/StringsHotPath.md.
+      - linters:
+          - gosec
+        text: "G103:"
+        path: (t2-cx-core-stringpool/|t11-cx-command-cx/run_heap_test\.go|t1-cx-runtime-sandbox/path\.go|t2-cx-runtime-fileprovider/provider\.go|t1-cx-library-networkbatch/socket\.go|t4-cx-library-regexp/op_regexp\.go|t5-cx-library-fileopcodes/op_osproc_run\.go|t5-cx-library-fileopcodes/op_osproc_command_run\.go)
+      # Lint debt from before golangci-lint ran in CI, one rule per file and
+      # linter. Fixing a file removes its rule, and the list only shrinks.
+      - path: ^t0-cx-tools-benchmarks/compare_test\.go$
+        linters: [errcheck]
+      - path: ^t0-cx-core-floatparse/atof\.go$
+        linters: [nakedret, staticcheck, unparam]
+      - path: ^t0-cx-core-floatparse/floatparse_test\.go$
+        linters: [errcheck, misspell]
+      - path: ^t0-cx-core-floatparse/uscale\.go$
+        linters: [staticcheck]
+      - path: ^t0-cx-core-objmodelgen/sites\.go$
+        linters: [errcheck, gosec]
+      - path: ^t0-cx-tools-testrunner/runner\.go$
+        linters: [gosec]
+      - path: ^t0-cx-tools-names/main\.go$
+        linters: [errcheck, gosec]
+      - path: ^t0-cx-tools-strhot/main\.go$
+        linters: [errcheck, gosec]
+      - path: ^t0-cx-tools-interfacecheck/main\.go$
+        linters: [errcheck, gosec]
+      - path: ^t0-cx-core-compression/codec_test\.go$
+        linters: [errcheck]
+      - path: ^t0-cx-tools-packagestore/bolt\.go$
+        linters: [errcheck]
+      - path: ^t0-cx-tools-packagestore/bolt_test\.go$
+        linters: [errcheck]
+      - path: ^t0-cx-tools-packagestore/main_test\.go$
+        linters: [errcheck]
+      - path: ^t0-cx-core-valuetypes/types\.go$
+        linters: [unconvert, unparam]
+      - path: ^t0-cx-compiler-sourceargs/sourceargs\.go$
+        linters: [errcheck, staticcheck]
+      - path: ^t1-cx-runtime-sandbox/path\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-runtime-sandbox/path_test\.go$
+        linters: [errcheck]
+      - path: ^t10-cx-tools-repl/repl\.go$
+        linters: [errcheck, staticcheck]
+      - path: ^t10-cx-tools-repl/repl_test\.go$
+        linters: [errcheck]
+      - path: ^t10-cx-tools-programgenerator/ast_serialize_test\.go$
+        linters: [errcheck]
+      - path: ^t10-cx-tools-programgenerator/program_generator\.go$
+        linters: [errcheck, unconvert]
+      - path: ^t11-cx-command-cx/affordance_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/build\.go$
+        linters: [gosec]
+      - path: ^t11-cx-command-cx/build_llvm\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/execution_records_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/flags\.go$
+        linters: [errcheck, staticcheck]
+      - path: ^t11-cx-command-cx/helpers\.go$
+        linters: [errcheck, unparam]
+      - path: ^t11-cx-command-cx/lower_compare_test\.go$
+        linters: [errcheck, gosec, unparam]
+      - path: ^t11-cx-command-cx/main\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/profile_test\.go$
+        linters: [errcheck, gosec]
+      - path: ^t11-cx-command-cx/run_bench_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/run_cipher_test\.go$
+        linters: [unparam]
+      - path: ^t11-cx-command-cx/run_heap_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/run_net_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/run_parsefloat_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/serialize_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/step_test\.go$
+        linters: [errcheck]
+      - path: ^t11-cx-command-cx/test_output_test\.go$
+        linters: [errcheck, gosec]
+      - path: ^t1-cx-core-opcodetable/opcodes_test\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-tools-programtest/compound\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-tools-programtest/guide\.go$
+        linters: [errcheck, gosec]
+      - path: ^t1-cx-tools-programtest/main\.go$
+        linters: [errcheck, misspell, staticcheck, unparam]
+      - path: ^t1-cx-library-networkbatch/netbatch\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-library-networkbatch/netbatch_test\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-library-networkbatch/replay\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-library-networkbatch/socket\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-tools-packageloader/loader\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-tools-packageloader/loader_test\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-tools-packageloader/main_test\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-tools-packageloader/textform\.go$
+        linters: [errcheck]
+      - path: ^t1-cx-runtime-profiling/profiling\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-core-opcodegen/dispatch\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-core-opcodegen/main\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-tools-packageencoder/main_test\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-tools-packagegraph/comment_test\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-tools-packagegraph/main_test\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-tools-packagetree/comment_test\.go$
+        linters: [errcheck]
+      - path: ^t2-cx-tools-packagetree/main_test\.go$
+        linters: [errcheck]
+      - path: ^t3-cx-core-ast/ast_cxpackage\.go$
+        linters: [staticcheck, unconvert]
+      - path: ^t3-cx-core-ast/ast_cxprogram\.go$
+        linters: [unconvert]
+      - path: ^t3-cx-core-ast/ast_cxtype_signature\.go$
+        linters: [staticcheck, unconvert]
+      - path: ^t3-cx-core-ast/error\.go$
+        linters: [unconvert]
+      - path: ^t3-cx-core-ast/print_value\.go$
+        linters: [gosec]
+      - path: ^t3-cx-core-ast/tostring\.go$
+        linters: [errcheck]
+      - path: ^t3-cx-compiler-llvm/debug\.go$
+        linters: [staticcheck]
+      - path: ^t3-cx-compiler-llvm/llvm\.go$
+        linters: [unparam]
+      - path: ^t3-cx-runtime-vm/vm_loop\.go$
+        linters: [unconvert, unparam]
+      - path: ^t3-cx-tools-packagecli/main\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-compiler-astbuild/assignment\.go$
+        linters: [errcheck, unconvert]
+      - path: ^t4-cx-compiler-astbuild/expressions\.go$
+        linters: [nakedret, unconvert]
+      - path: ^t4-cx-compiler-astbuild/functions\.go$
+        linters: [errcheck, staticcheck, unconvert]
+      - path: ^t4-cx-compiler-astbuild/literals\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-compiler-astbuild/postfix\.go$
+        linters: [errcheck, unconvert]
+      - path: ^t4-cx-compiler-astbuild/variables\.go$
+        linters: [unconvert]
+      - path: ^t4-cx-library-cipher/op_cipher_test\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-runtime-printer/compileerror\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-runtime-printer/printer\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-runtime-printer/stack\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-runtime-interpreter/execute\.go$
+        linters: [staticcheck]
+      - path: ^t4-cx-runtime-opcodes/op_fmt\.go$
+        linters: [errcheck, unconvert]
+      - path: ^t4-cx-runtime-opcodes/op_format\.go$
+        linters: [errcheck]
+      - path: ^t4-cx-runtime-opcodes/op_i16\.go$
+        linters: [unconvert]
+      - path: ^t4-cx-runtime-opcodes/op_i64\.go$
+        linters: [unconvert]
+      - path: ^t4-cx-runtime-opcodes/op_testing\.go$
+        linters: [errcheck, staticcheck, unparam]
+      - path: ^t4-cx-library-regexp/init\.go$
+        linters: [errcheck]
+      - path: ^t5-cx-library-fileopcodes/op_os\.go$
+        linters: [errcheck, nakedret, unconvert, unparam]
+      - path: ^t5-cx-compiler-partialparsing/lex\.go$
+        linters: [ineffassign, unconvert]
+      - path: ^t5-cx-runtime-core/executor\.go$
+        linters: [errcheck]
+      - path: ^t5-cx-runtime-core/trailer\.go$
+        linters: [errcheck]
+      - path: ^t5-cx-tools-packagefiles/file_output_test\.go$
+        linters: [staticcheck]
+      - path: ^t5-cx-tools-packagefiles/main_test\.go$
+        linters: [errcheck]
+      - path: ^t6-cx-command-core/main\.go$
+        linters: [errcheck]
+      - path: ^t6-cx-compiler-declarationextractor/declaration_extractor\.go$
+        linters: [unparam]
+      - path: ^t6-cx-compiler-declarationextractor/declaration_extractor_test\.go$
+        linters: [errcheck, staticcheck]
+      - path: ^t6-cx-compiler-declarationextractor/main_test\.go$
+        linters: [errcheck]
+      - path: ^t8-cx-compiler-fullparsing/lex\.go$
+        linters: [ineffassign, unconvert]
+      - path: ^t8-cx-compiler-fullparsing/parseraction\.go$
+        linters: [staticcheck]
+      - path: ^t8-cx-compiler-fullparsing/tokenize\.go$
+        linters: [errcheck, staticcheck]
+      - path: ^t8-cx-compiler-typechecker/functions\.go$
+        linters: [errcheck, staticcheck]
+      - path: ^t8-cx-compiler-typechecker/globals\.go$
+        linters: [errcheck]
+      - path: ^t8-cx-compiler-typechecker/imports\.go$
+        linters: [errcheck, ineffassign, staticcheck]
+      - path: ^t8-cx-compiler-typechecker/main_test\.go$
+        linters: [errcheck]
+      - path: ^t8-cx-compiler-typechecker/structs\.go$
+        linters: [errcheck]
+      - path: ^t8-cx-compiler-typechecker/type_checker_test\.go$
+        linters: [errcheck, ineffassign, staticcheck, unconvert]
+      - path: ^t8-cx-compiler-typechecker/util\.go$
+        linters: [staticcheck]
+      - path: ^t9-cx-core-astapi/arguments\.go$
+        linters: [unconvert]
+      - path: ^t9-cx-core-astapi/arguments_test\.go$
+        linters: [errcheck]
+      - path: ^t9-cx-core-astapi/functions\.go$
+        linters: [unconvert]
+      - path: ^t9-cx-compiler-parsing/utils\.go$
+        linters: [errcheck]
+      - path: ^t9-cx-tools-tokenfuzzer/main\.go$
+        linters: [errcheck, staticcheck, unconvert]
+issues:
+  new: false
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: true
+  exclusions:
+    generated: lax

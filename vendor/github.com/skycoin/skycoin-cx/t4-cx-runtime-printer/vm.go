@@ -46,18 +46,30 @@ func VmErrorPrint(prgrm *ast.CXProgram, machine *vm.Machine, stop vm.Stop) {
 	fileName, lineNumber := printerVmStopLine(machine)
 	code := int(vm.StopExitCodes[stop])
 	message := vm.StopMessages[stop]
+	if stop == vm.StopHeapExhausted {
+		message = ast.RuntimeOutOfMemory{RuntimeOutOfMemoryRequest: machine.MachineHeapRequest, RuntimeOutOfMemoryTaken: machine.MachineHeapPointer, RuntimeOutOfMemoryCap: valuetypes.Pointer(image.ImageHeapSize)}.Error()
+	}
 	fmt.Printf("%s, %s, %v", ErrorHeader(fileName, lineNumber), ast.ErrorString(code), message)
 
-	copy(prgrm.Memory, machine.MachineMemory[:ir.ImageDataEnd(image)])
+	end := ir.ImageDataEnd(image)
+	if image.ImageHeapSize != 0 {
+		// The stack print reads slices and strs on the heap.
+		end += uint32(machine.MachineHeapSize)
+		prgrm.Heap.Pointer, prgrm.Heap.Size = machine.MachineHeapPointer, machine.MachineHeapSize
+		if len(prgrm.Memory) < int(end) {
+			prgrm.Memory = append(prgrm.Memory, make([]byte, int(end)-len(prgrm.Memory))...)
+		}
+	}
+	copy(prgrm.Memory, machine.MachineMemory[:end])
 	depth := machine.MachineDepth
 	for i := uint32(0); i < depth; i++ {
 		frame := &machine.MachineFrames[i]
-		prgrm.CallStack[i].Operator = prgrm.CXProgramFunctionSlotGid(frame.FrameFunction)
+		prgrm.CallStack[i].Function = prgrm.CXProgramFunctionSlotGid(frame.FrameFunction)
 		prgrm.CallStack[i].FramePointer = valuetypes.Pointer(frame.FramePointer)
 	}
-	prgrm.CallStack[depth].Operator = prgrm.CXProgramFunctionSlotGid(machine.MachineFunction)
+	prgrm.CallStack[depth].Function = prgrm.CXProgramFunctionSlotGid(machine.MachineFunction)
 	prgrm.CallStack[depth].FramePointer = valuetypes.Pointer(machine.MachineFramePointer)
-	prgrm.CallCounter = valuetypes.Pointer(depth)
+	prgrm.CallStackTop = valuetypes.Pointer(depth)
 	prgrm.Stack.Pointer = valuetypes.Pointer(machine.MachineStackPointer)
 	StackPrint(prgrm)
 

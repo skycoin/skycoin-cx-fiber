@@ -36,22 +36,22 @@ func LibraryFunctionLinked(library int, function int) bool {
 // BuiltInName returns the name of the built-in fn calls, the library function
 // for constants.OpLibraryCall and the opcode otherwise.
 func (fn *CXFunction) BuiltInName() string {
-	if fn.AtomicOPCode == opcodetable.OpLibraryCall {
+	if fn.Opcode == opcodetable.OpLibraryCall {
 		// A binary that does not link the library, such as a cx build core,
 		// has no NativeNames entry for it.
 		row, _ := opcodetable.LibraryFunctionLiveByNumber(fn.LibraryNumber, fn.LibraryFunctionNumber)
 		return row.Name
 	}
-	return opcodetable.OpcodeNameOf(fn.AtomicOPCode)
+	return opcodetable.OpcodeNameOf(fn.Opcode)
 }
 
 // BuiltInNameBytes returns the bytes of BuiltInName without building a
 // string, for printing on the run path. The caller must not write to them.
 func (fn *CXFunction) BuiltInNameBytes() []byte {
-	if fn.AtomicOPCode == opcodetable.OpLibraryCall {
+	if fn.Opcode == opcodetable.OpLibraryCall {
 		return opcodetable.LibraryFunctionLiveNameBytes(fn.LibraryNumber, fn.LibraryFunctionNumber)
 	}
-	return opcodetable.OpcodeNameBytesOf(fn.AtomicOPCode)
+	return opcodetable.OpcodeNameBytesOf(fn.Opcode)
 }
 
 // RuntimeLibraryDisabled is the panic value of a call into a system library

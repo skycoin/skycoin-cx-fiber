@@ -88,8 +88,12 @@ func SignatureGCDeclaration(prgrm *CXProgram, sig *CXTypeSignature) ([]int, valu
 		specs, typ, lengths := array([]int{opcodetable.DeclarationBasic})
 		return append(specs, opcodetable.DeclarationPointer), typ, nil, lengths
 	case TypeSliceAtomic, TypePointerSliceAtomic:
+		// A slice atomic has one length per slice level, as [][]i32 has two.
 		details := prgrm.CXTypeSignatureArrayFromArrayGet(sig.Meta)
-		specs := []int{opcodetable.DeclarationBasic, opcodetable.DeclarationSlice}
+		specs := []int{opcodetable.DeclarationBasic}
+		for range max(len(details.Lengths), 1) {
+			specs = append(specs, opcodetable.DeclarationSlice)
+		}
 		if sig.Type == TypePointerSliceAtomic {
 			specs = append(specs, opcodetable.DeclarationPointer)
 		}

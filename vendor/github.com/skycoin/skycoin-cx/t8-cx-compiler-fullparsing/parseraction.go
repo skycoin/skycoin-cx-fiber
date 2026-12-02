@@ -107,7 +107,7 @@ func ParserActionExpressionStatement(exprs []ast.CXExpression) []ast.CXExpressio
 			return nil
 		}
 	}
-	lastFirstAtomicOpOperator := astbuild.AST.CxIrState.CxIrStateFunctionGetOrNil(lastFirstAtomicOp.Operator)
+	lastFirstAtomicOpOperator := astbuild.AST.CxIrState.CxIrStateFunctionGetOrNil(lastFirstAtomicOp.Callee)
 
 	if len(exprs) > 0 && lastFirstAtomicOpOperator == nil && !exprs[len(exprs)-1].TypeMethodCall() && !astbuild.ExpressionsDeclareInvalid(astbuild.AST, exprs) {
 		outs := lastFirstAtomicOp.OutputsGet(astbuild.AST)
@@ -141,7 +141,7 @@ func ParserActionLoopCondition(exprs []ast.CXExpression) []ast.CXExpression {
 			astbuild.CompileErrorStatementAdd(astbuild.AST, err.Error())
 			return nil
 		}
-		if astbuild.AST.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Operator) == nil {
+		if astbuild.AST.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Callee) == nil {
 			return exprs
 		}
 	}

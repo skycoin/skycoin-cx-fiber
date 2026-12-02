@@ -8,6 +8,7 @@ package vm
 
 import (
 	"strconv"
+	"unsafe"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t0-cx-library-cipherstate"
@@ -37,8 +38,8 @@ const (
 	// StopIndexNegative is an array index below 0, which the old loop
 	// rejects in types.I32ToPtrCast.
 	StopIndexNegative
-	// StopAddressInvalid is a computed address or a str outside the stack
-	// and data segment. The machine has no heap.
+	// StopAddressInvalid is a computed address or a str outside the stack,
+	// the data segment and the heap.
 	StopAddressInvalid
 	// StopOutputFlush asks the caller to write MachineOutput and wait until
 	// it is written, the flush of the program, then Resume (decision D142).
@@ -55,6 +56,16 @@ const (
 	// StopNetReplayRecordMismatch is a net update the replay record does not
 	// hold, or one that names a socket the program did not open.
 	StopNetReplayRecordMismatch
+	// StopHeapExhausted is an allocation past the heap cap, the out of memory
+	// error of the old loop. MachineHeapRequest holds the bytes it asked for.
+	StopHeapExhausted
+	// StopStrParseInvalid is a str that string.ParseDecimalI32,
+	// string.ParseDecimalI64 or string.ParseFloatF64 cannot parse, the
+	// runtime error the old loop raises with the code CXRuntimeError.
+	StopStrParseInvalid
+	// StopProgramExit is os.Exit. MachineExitCode holds its code, which the host
+	// exits with once the output is written.
+	StopProgramExit
 	// StopCount is one past the last Stop.
 	StopCount
 )
@@ -79,6 +90,9 @@ var StopExitCodes = [StopCount]int32{
 	StopCipherHashStateInvalid:   valuetypes.CXRuntimeError,
 	StopCipherHashStateTableFull: valuetypes.CXRuntimeError,
 	StopNetReplayRecordMismatch:  valuetypes.CXRuntimeError,
+	StopHeapExhausted:            valuetypes.CXRuntimeHeapExhaustedError,
+	StopStrParseInvalid:          valuetypes.CXRuntimeError,
+	StopProgramExit:              valuetypes.CXSuccess,
 }
 
 // StopMessages is what vm prints after the error string for each error
@@ -93,6 +107,8 @@ var StopMessages = [StopCount]string{
 	StopCipherHashStateInvalid:   cipherstate.HashStateInvalid{}.Error(),
 	StopCipherHashStateTableFull: cipherstate.HashStateTableFull{}.Error(),
 	StopNetReplayRecordMismatch:  "the net replay record has no such update, or one of its entries names a socket the program did not open",
+	StopHeapExhausted:            "out of memory",
+	StopStrParseInvalid:          strconv.Itoa(valuetypes.CXRuntimeError),
 }
 
 // Resumable reports whether the caller may Resume after stop.
@@ -106,6 +122,9 @@ type Frame struct {
 	FramePc       uint32
 	FramePointer  uint32
 }
+
+// The build fails here when Frame is not three uint32, 12 bytes (#418).
+var _ = [1]struct{}{}[unsafe.Sizeof(Frame{})-12]
 
 // MachineOutputMin is the smallest output buffer. Every print fits in it.
 const MachineOutputMin = 512
@@ -133,8 +152,14 @@ type Machine struct {
 	MachineStackPointer uint32
 	machineResumePc     uint32
 	machineDataEnd      uint32
+	machineHeapEnd      uint32
 	machinePrintCursor  uint32
-	MachineFrames       [ir.ImageCallDepthMax]Frame
+	// machineFormatLength counts the bytes sprintf formatted so far, see
+	// formatAppend.
+	machineFormatLength uint32
+	// machinePrintPlanScratch holds one value a print plan formats.
+	machinePrintPlanScratch [printPlanValueMax]byte
+	MachineFrames           [ir.ImageCallDepthMax]Frame
 	// MachineImageStore holds the images of sys/cxir and sys/compiler and
 	// MachineImageRunner runs them, nil for an image that enables neither.
 	MachineImageStore  *ir.ImageStore
@@ -147,7 +172,35 @@ type Machine struct {
 	MachineHostProvider  hostcommand.Provider
 	machineCommand       hostcommand.Command
 	machineCommandResult hostcommand.CommandResult
+	// The heap, see vm_heap.go. Its fields are those of HeapSegmentStruct
+	// of the old loop. MachineHeapRequest is the size of the allocation
+	// that stopped with StopHeapExhausted.
+	MachineHeapPointer       valuetypes.Pointer
+	MachineHeapSize          valuetypes.Pointer
+	MachineHeapPressure      valuetypes.Pointer
+	MachineHeapPressureLimit valuetypes.Pointer
+	MachineHeapRequest       uint64
+	MachineHeapCollector     HeapCollector
+	// MachineExitCode is the code of the os.Exit that stopped the run with
+	// StopProgramExit.
+	MachineExitCode int32
+	// MachineArguments are the program arguments os.Args gets before main, at
+	// MachineArgumentsAddress, 0 for a program without os.Args. See
+	// ArgumentsWrite.
+	MachineArguments        [][]byte
+	MachineArgumentsAddress uint32
+	// MachineProgramRun runs osproc.Run for OpcodeOsprocRun, set by the host,
+	// nil where the osproc library is not linked.
+	MachineProgramRun ProgramRunner
+	// machinePath holds the cleaned path of a file opcode.
+	machinePath []byte
+	// machineWriteLength holds the length os.WriteStr writes before the bytes.
+	machineWriteLength [8]byte
 }
+
+// ProgramRunner runs command in directory as osproc.Run does and returns its
+// run error, exit code and output, valid until the next call.
+type ProgramRunner func(command []byte, maxSize int32, timeoutMs int32, directory []byte) (runError int32, exitCode int32, output []byte)
 
 // CompilerOpcodeRunner runs the sys/compiler opcode op on the block at
 // offset of memory, decision D152. table is the address of the type table
@@ -161,7 +214,8 @@ func MachineNew(image *ir.Image, outputSize int) *Machine {
 	machine := &Machine{MachineImage: image}
 	machine.machineDataEnd = ir.ImageDataEnd(image)
 	machine.MachineHostProvider = machineHostProviderDefault()
-	machine.MachineMemory = make([]byte, int(machine.machineDataEnd)+int(image.ImageScratchSize)+ir.ImageCheckTailSize)
+	machine.machineHeapEnd = machine.machineDataEnd + image.ImageHeapSize
+	machine.MachineMemory = make([]byte, int(ir.ImageScratchStart(image))+int(image.ImageScratchSize)+ir.ImageCheckTailSize)
 	machine.MachineOutput = make([]byte, 0, max(outputSize, MachineOutputMin))
 	if ir.ImageCxirEnabled(image) || ir.ImageCompilerEnabled(image) {
 		machine.MachineImageStore = ir.ImageStoreNew(ir.ImageStoreRoomDefault)
@@ -173,15 +227,17 @@ func MachineNew(image *ir.Image, outputSize int) *Machine {
 }
 
 // Reset clears the stack, the output and the test count and reloads the data
-// segment.
+// segment and the heap.
 func (machine *Machine) Reset() {
 	image := machine.MachineImage
 	clear(machine.MachineMemory[:image.ImageDataStart])
 	copy(machine.MachineMemory[image.ImageDataStart:machine.machineDataEnd], image.ImageData)
 	machine.MachineOutput = machine.MachineOutput[:0]
 	machine.machinePrintCursor = 0
+	machine.machineFormatLength = 0
 	machine.MachineTestFailures = 0
 	machine.MachineDepth = 0
+	machine.heapReset()
 }
 
 // Run runs function entry with its frame at framePointer until it returns

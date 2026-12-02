@@ -57,7 +57,7 @@ func IterationExpressions(prgrm *ast.CXProgram,
 	prgrm.CXAtomicOps[upExpressionIdx].Package = ast.CXPackageIndex(pkg.Index)
 
 	lastCondExpressionIdx := conditionExprs[len(conditionExprs)-1].Index
-	lastCondExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastCondExpressionIdx].Operator)
+	lastCondExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastCondExpressionIdx].Callee)
 	// A literal or variable condition is read in place, as in SelectionExpressions.
 	// Running it would zero it as a declaration (skycoin-cx#20).
 	loopConditionExprs := conditionExprs
@@ -73,8 +73,8 @@ func IterationExpressions(prgrm *ast.CXProgram,
 	trueArg := PrimaryWrite(prgrm, valuetypes.BOOL, valuetypes.LiteralBytes(true), false)
 	typeSigIdx := ast.CXTypeSignatureOfCXArgBuilderAlloc(prgrm, trueArg)
 	prgrm.CXAtomicOps[upExpressionIdx].InputAdd(prgrm, typeSigIdx)
-	prgrm.CXAtomicOps[upExpressionIdx].ThenLines = upLines
-	prgrm.CXAtomicOps[upExpressionIdx].ElseLines = downLines
+	prgrm.CXAtomicOps[upExpressionIdx].ThenDelta = upLines
+	prgrm.CXAtomicOps[upExpressionIdx].ElseDelta = downLines
 
 	// OBJMODEL: state.CXExpressionMng.CXExpressionAlloc(), phase 4 #346.
 	// Now a constructor call, site S0611.
@@ -169,16 +169,16 @@ func IterationExpressions(prgrm *ast.CXProgram,
 		}
 		statementExpressionIdx := statementExpr.Index
 		if statementExpr.BreakOperator(prgrm) {
-			prgrm.CXAtomicOps[statementExpressionIdx].ThenLines = elseLines - i - 1
-			prgrm.CXAtomicOps[statementExpressionIdx].Operator = prgrm.NativeFunctionInArrayAdd(jmpFn)
+			prgrm.CXAtomicOps[statementExpressionIdx].ThenDelta = elseLines - i - 1
+			prgrm.CXAtomicOps[statementExpressionIdx].Callee = prgrm.NativeFunctionInArrayAdd(jmpFn)
 		} else if statementExpr.ContinueOperator(prgrm) {
-			prgrm.CXAtomicOps[statementExpressionIdx].ThenLines = len(statementExprs) - i - 1
-			prgrm.CXAtomicOps[statementExpressionIdx].Operator = prgrm.NativeFunctionInArrayAdd(jmpFn)
+			prgrm.CXAtomicOps[statementExpressionIdx].ThenDelta = len(statementExprs) - i - 1
+			prgrm.CXAtomicOps[statementExpressionIdx].Callee = prgrm.NativeFunctionInArrayAdd(jmpFn)
 		}
 	}
 
-	prgrm.CXAtomicOps[downExpressionIdx].ThenLines = thenLines
-	prgrm.CXAtomicOps[downExpressionIdx].ElseLines = elseLines
+	prgrm.CXAtomicOps[downExpressionIdx].ThenDelta = thenLines
+	prgrm.CXAtomicOps[downExpressionIdx].ElseDelta = elseLines
 
 	exprs := initializeExprs
 	exprs = append(exprs, loopConditionExprs...)
@@ -274,7 +274,7 @@ func SelectionExpressions(prgrm *ast.CXProgram, conditionExprs []ast.CXExpressio
 	prgrm.CXAtomicOps[ifExpressionIdx].Package = ast.CXPackageIndex(pkg.Index)
 
 	lastCondExpressionIdx := conditionExprs[len(conditionExprs)-1].Index
-	lastCondExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastCondExpressionIdx].Operator)
+	lastCondExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastCondExpressionIdx].Callee)
 
 	var predicateTypeSigIdx ast.CXTypeSignatureIndex
 	if lastCondExpressionOperator == nil {
@@ -315,8 +315,8 @@ func SelectionExpressions(prgrm *ast.CXProgram, conditionExprs []ast.CXExpressio
 	// + 1 for cx line expression addition
 	elseLines := len(thenExprs) + 1 + 1
 
-	prgrm.CXAtomicOps[ifExpressionIdx].ThenLines = thenLines
-	prgrm.CXAtomicOps[ifExpressionIdx].ElseLines = elseLines
+	prgrm.CXAtomicOps[ifExpressionIdx].ThenDelta = thenLines
+	prgrm.CXAtomicOps[ifExpressionIdx].ElseDelta = elseLines
 
 	// OBJMODEL: state.CXExpressionMng.CXExpressionAlloc(), phase 4 #346.
 	// Now a constructor call, site S0636.
@@ -333,8 +333,8 @@ func SelectionExpressions(prgrm *ast.CXProgram, conditionExprs []ast.CXExpressio
 	trueArg := PrimaryWrite(prgrm, valuetypes.BOOL, valuetypes.LiteralBytes(true), false)
 	typeSigIdx := ast.CXTypeSignatureOfCXArgBuilderAlloc(prgrm, trueArg)
 	prgrm.CXAtomicOps[skipExpressionIdx].InputAdd(prgrm, typeSigIdx)
-	prgrm.CXAtomicOps[skipExpressionIdx].ThenLines = skipLines
-	prgrm.CXAtomicOps[skipExpressionIdx].ElseLines = 0
+	prgrm.CXAtomicOps[skipExpressionIdx].ThenDelta = skipLines
+	prgrm.CXAtomicOps[skipExpressionIdx].ElseDelta = 0
 
 	var exprs []ast.CXExpression
 	if lastCondExpressionOperator != nil {
@@ -361,7 +361,7 @@ func resolveTypeForUnd(prgrm *ast.CXProgram, expr *ast.CXExpression) valuetypes.
 		return 0
 	}
 
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 
 	expressionInputs := expression.InputsGet(prgrm)
 	expressionOutputs := expression.OutputsGet(prgrm)
@@ -478,13 +478,13 @@ func OperatorExpression(prgrm *ast.CXProgram, leftExprs []ast.CXExpression, righ
 	outputlessValueCheck(prgrm, leftExprs)
 	outputlessValueCheck(prgrm, rightExprs)
 	lastLeftExpressionIdx := leftExprs[len(leftExprs)-1].Index
-	lastLeftExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastLeftExpressionIdx].Operator)
+	lastLeftExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastLeftExpressionIdx].Callee)
 	if len(prgrm.CXAtomicOps[lastLeftExpressionIdx].OutputsGet(prgrm)) < 1 {
 		operandResultOutputAdd(prgrm, pkg, leftExprs, lastLeftExpressionOperator)
 	}
 
 	lastRightExpressionIdx := rightExprs[len(rightExprs)-1].Index
-	lastRightExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastRightExpressionIdx].Operator)
+	lastRightExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastRightExpressionIdx].Callee)
 	if len(prgrm.CXAtomicOps[lastRightExpressionIdx].OutputsGet(prgrm)) < 1 {
 		operandResultOutputAdd(prgrm, pkg, rightExprs, lastRightExpressionOperator)
 	}
@@ -672,9 +672,9 @@ func shortCircuitExpressions(prgrm *ast.CXProgram, exprs []ast.CXExpression, lef
 	jmpOp.Package = ast.CXPackageIndex(pkg.Index)
 	jmpOp.InputAdd(prgrm, shortCircuitOperandCopy(prgrm, leftTypeSigIdx))
 	if opcode == opcodetable.OpBoolOr {
-		jmpOp.ThenLines = shortCircuitLinesPending
+		jmpOp.ThenDelta = shortCircuitLinesPending
 	} else {
-		jmpOp.ElseLines = shortCircuitLinesPending
+		jmpOp.ElseDelta = shortCircuitLinesPending
 	}
 
 	out := make([]ast.CXExpression, 0, len(exprs)+2)
@@ -734,10 +734,10 @@ func shortCircuitOperandExpression(prgrm *ast.CXProgram, exprIdx int) *ast.CXFun
 	temporary.Package = ast.CXPackageIndex(pkg.Index)
 	operandOp.OutputAdd(prgrm, ast.CXTypeSignatureOfCXArgBuilderAlloc(prgrm, temporary))
 
-	operandOp.ThenLines = shortCircuitLinesPending
-	operandOp.ElseLines = shortCircuitLinesPending
+	operandOp.ThenDelta = shortCircuitLinesPending
+	operandOp.ElseDelta = shortCircuitLinesPending
 	identityIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity))
-	operandOp.Operator = identityIdx
+	operandOp.Callee = identityIdx
 	return prgrm.CxIrState.CXFunctionMng.CXFunctionGet(identityIdx)
 }
 
@@ -745,22 +745,22 @@ func shortCircuitOperandExpression(prgrm *ast.CXProgram, exprIdx int) *ast.CXFun
 // reads the same left operand and reports a type error on it, so the jmp is not type checked.
 func ShortCircuitJumpCheck(prgrm *ast.CXProgram, exprs []ast.CXExpression, currIndex int) bool {
 	jmpOp := &prgrm.CXAtomicOps[exprs[currIndex].Index]
-	jmpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(jmpOp.Operator)
-	if jmpOperator == nil || jmpOperator.AtomicOPCode != opcodetable.OpJmp || len(jmpOp.InputsGet(prgrm)) != 1 {
+	jmpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(jmpOp.Callee)
+	if jmpOperator == nil || jmpOperator.Opcode != opcodetable.OpJmp || len(jmpOp.InputsGet(prgrm)) != 1 {
 		return false
 	}
 	boolOpcode := opcodetable.OpBoolOr
-	target := currIndex + jmpOp.ThenLines + 1
-	if jmpOp.ThenLines == 0 {
+	target := currIndex + jmpOp.ThenDelta + 1
+	if jmpOp.ThenDelta == 0 {
 		boolOpcode = opcodetable.OpBoolAnd
-		target = currIndex + jmpOp.ElseLines + 1
+		target = currIndex + jmpOp.ElseDelta + 1
 	}
 	if target <= currIndex+1 || target >= len(exprs) || exprs[target].Type != ast.CXOperationTypeAtomicOperator {
 		return false
 	}
 	boolOp := &prgrm.CXAtomicOps[exprs[target].Index]
-	boolOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(boolOp.Operator)
-	return boolOperator != nil && boolOperator.AtomicOPCode == boolOpcode && len(boolOp.InputsGet(prgrm)) > 0 && shortCircuitOperandSame(prgrm, jmpOp.InputsGet(prgrm)[0], boolOp.InputsGet(prgrm)[0])
+	boolOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(boolOp.Callee)
+	return boolOperator != nil && boolOperator.Opcode == boolOpcode && len(boolOp.InputsGet(prgrm)) > 0 && shortCircuitOperandSame(prgrm, jmpOp.InputsGet(prgrm)[0], boolOp.InputsGet(prgrm)[0])
 }
 
 // ShortCircuitJumpsResolve points each short-circuit jmp at its bool op, once the function's expressions are final.
@@ -771,35 +771,35 @@ func ShortCircuitJumpsResolve(prgrm *ast.CXProgram, exprs []ast.CXExpression) {
 			continue
 		}
 		jmpOp := &prgrm.CXAtomicOps[exprs[i].Index]
-		if jmpOp.ThenLines != shortCircuitLinesPending && jmpOp.ElseLines != shortCircuitLinesPending {
+		if jmpOp.ThenDelta != shortCircuitLinesPending && jmpOp.ElseDelta != shortCircuitLinesPending {
 			continue
 		}
-		if jmpOp.ThenLines == shortCircuitLinesPending && jmpOp.ElseLines == shortCircuitLinesPending {
+		if jmpOp.ThenDelta == shortCircuitLinesPending && jmpOp.ElseDelta == shortCircuitLinesPending {
 			// An operand copy from shortCircuitOperandExpression.
-			jmpOp.ThenLines = 0
-			jmpOp.ElseLines = 0
+			jmpOp.ThenDelta = 0
+			jmpOp.ElseDelta = 0
 			continue
 		}
 		boolOpcode := opcodetable.OpBoolAnd
-		if jmpOp.ThenLines == shortCircuitLinesPending {
+		if jmpOp.ThenDelta == shortCircuitLinesPending {
 			boolOpcode = opcodetable.OpBoolOr
 		}
-		jmpOp.ThenLines = 0
-		jmpOp.ElseLines = 0
+		jmpOp.ThenDelta = 0
+		jmpOp.ElseDelta = 0
 		leftTypeSigIdx := jmpOp.InputsGet(prgrm)[0]
 		for j := i + 1; j < len(exprs); j++ {
 			if exprs[j].Type != ast.CXOperationTypeAtomicOperator {
 				continue
 			}
 			boolOp := &prgrm.CXAtomicOps[exprs[j].Index]
-			boolOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(boolOp.Operator)
-			if boolOperator == nil || boolOperator.AtomicOPCode != boolOpcode || len(boolOp.InputsGet(prgrm)) == 0 || !shortCircuitOperandSame(prgrm, leftTypeSigIdx, boolOp.InputsGet(prgrm)[0]) {
+			boolOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(boolOp.Callee)
+			if boolOperator == nil || boolOperator.Opcode != boolOpcode || len(boolOp.InputsGet(prgrm)) == 0 || !shortCircuitOperandSame(prgrm, leftTypeSigIdx, boolOp.InputsGet(prgrm)[0]) {
 				continue
 			}
 			if boolOpcode == opcodetable.OpBoolOr {
-				jmpOp.ThenLines = j - i - 1
+				jmpOp.ThenDelta = j - i - 1
 			} else {
-				jmpOp.ElseLines = j - i - 1
+				jmpOp.ElseDelta = j - i - 1
 			}
 			break
 		}
@@ -833,7 +833,7 @@ func UnaryExpression(prgrm *ast.CXProgram, op string, prevExprs []ast.CXExpressi
 	if len(lastPrevExpression.OutputsGet(prgrm)) == 0 {
 		prgrm.CXProgramCompileErrorAdd(ast.CompileErrorCodeInvalidIndirection, CurrentFile, LineNo, ast.CompileErrorOperands{})
 		// A stand in typed types.INVALID calls the operand, so its uses report nothing more.
-		lastPrevExpression.Operator = invalidFunctionIndex(prgrm, lastPrevExpression.Package, prgrm.CXProgramNameIntern(op))
+		lastPrevExpression.Callee = invalidFunctionIndex(prgrm, lastPrevExpression.Package, prgrm.CXProgramNameIntern(op))
 		return prevExprs
 	}
 
@@ -1104,10 +1104,10 @@ func AssociateReturnExpressions(prgrm *ast.CXProgram, idx int, retExprs []ast.CX
 		return nil
 	}
 
-	lastExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(lastExpression.Operator)
+	lastExpressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(lastExpression.Callee)
 	if lastExpressionOperator == nil {
 		opIdx := prgrm.NativeFunctionInArrayAdd(ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity))
-		lastExpression.Operator = opIdx
+		lastExpression.Callee = opIdx
 
 		lastExpression.Inputs = lastExpression.Outputs
 		lastExpression.Outputs = nil
@@ -1210,7 +1210,7 @@ func ReturnExpressionsJmpAdd(prgrm *ast.CXProgram, exprs ReturnExpressions) []as
 
 	// simulating a label so it gets executed without evaluating a predicate
 	expression.Label = temporaryVariableNameGenerate(prgrm, opcodetable.LabelPrefix)
-	expression.ThenLines = ast.ThenLinesReturn
+	expression.ThenDelta = ast.ThenDeltaReturn
 	expression.Package = ast.CXPackageIndex(pkg.Index)
 
 	retExprs = append(retExprs, *exprCXLine, *expr)
@@ -1228,14 +1228,14 @@ func ShortCircuitStrip(prgrm *ast.CXProgram, exprs []ast.CXExpression) []ast.CXE
 			continue
 		}
 		op := &prgrm.CXAtomicOps[exprs[i].Index]
-		thenPending := op.ThenLines == shortCircuitLinesPending
-		elsePending := op.ElseLines == shortCircuitLinesPending
+		thenPending := op.ThenDelta == shortCircuitLinesPending
+		elsePending := op.ElseDelta == shortCircuitLinesPending
 		if !thenPending && !elsePending {
 			out = append(out, exprs[i])
 			continue
 		}
-		op.ThenLines = 0
-		op.ElseLines = 0
+		op.ThenDelta = 0
+		op.ElseDelta = 0
 		if thenPending && elsePending {
 			copyOutput := op.OutputsGet(prgrm)[0]
 			for j := i + 1; j < len(exprs); j++ {
@@ -1261,7 +1261,7 @@ func ShortCircuitStrip(prgrm *ast.CXProgram, exprs []ast.CXExpression) []ast.CXE
 // struct field read. It reports false for the operands UnaryExpression handles.
 func unaryOperatorOnValue(prgrm *ast.CXProgram, op string, prevExprs []ast.CXExpression) ([]ast.CXExpression, bool) {
 	lastIdx := prevExprs[len(prevExprs)-1].Index
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastIdx].Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[lastIdx].Callee)
 	operand := prevExprs
 	if operator != nil {
 		if len(prgrm.CXAtomicOps[lastIdx].OutputsGet(prgrm)) == 0 {

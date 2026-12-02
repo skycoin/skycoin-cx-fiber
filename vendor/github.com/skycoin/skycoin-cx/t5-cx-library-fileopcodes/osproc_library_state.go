@@ -8,6 +8,7 @@ package fileopcodes
 // and keeps its own state.
 
 import (
+	hosttrace "github.com/skycoin/skycoin-cx/t1-cx-runtime-hosttrace"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
 )
 
@@ -20,6 +21,9 @@ type OsprocLibraryState struct {
 	OsprocLibraryCallPool        stringpool.StringPool
 	OsprocLibraryCommandWords    []stringpool.StringGid
 	OsprocLibraryCommandRunSlots []commandRunSlot
+	// OsprocLibraryTraceSink receives each osproc.Run and
+	// osproc.RunOutputSplit when the host traces the run, nil otherwise.
+	OsprocLibraryTraceSink hosttrace.TraceSink
 }
 
 // OsprocLibrary is the state of the osproc library. The run loop calls the

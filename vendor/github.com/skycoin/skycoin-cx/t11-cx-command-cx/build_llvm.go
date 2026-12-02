@@ -1,4 +1,4 @@
-package main
+package cx
 
 import (
 	"encoding/hex"
@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-digest"
@@ -66,6 +67,14 @@ func buildLlvm(options buildOptions) int {
 	prgrm.CxIrState.StringPool.StringPoolFreeze()
 	llvmOptions := buildLlvmOptions()
 	llvmOptions.Debug = options.buildOptionsDebug
+	llvmOptions.StackGuard = options.buildOptionsLlvmStackGuard
+	if options.buildOptionsLlvmStackBytes != "" {
+		stackBytes, err := strconv.ParseUint(options.buildOptionsLlvmStackBytes, 10, 64)
+		if err != nil || stackBytes == 0 {
+			return buildFail(fmt.Sprintf("--llvm-stack-bytes %q is not a positive number of bytes", options.buildOptionsLlvmStackBytes))
+		}
+		llvmOptions.StackBytes = stackBytes
+	}
 	linker, problem := buildLlvmLinkerChoose(options)
 	if problem != "" {
 		return buildFail(problem)
@@ -94,8 +103,18 @@ func buildLlvm(options buildOptions) int {
 	if buildLlvmOpcodeUsed(&image, ir.OpcodeCxir) {
 		return buildFail(buildLlvmCxirRefusal)
 	}
+	if image.ImageHeapSize != 0 || buildLlvmOpcodeUsed(&image, ir.OpcodeStr) {
+		return buildFail(buildLlvmHeapRefusal)
+	}
+	if buildLlvmOpcodeUsed(&image, ir.OpcodeHost) {
+		return buildFail(buildLlvmHostRefusal)
+	}
 	if llvmOptions.RefusalLine == "" {
-		fmt.Fprint(os.Stderr, buildCallGraphReport(&image, options.buildOptionsDepthQuiet))
+		report, recursive := buildCallGraphReport(&image, options.buildOptionsDepthQuiet, options.buildOptionsRecursionRefuse)
+		fmt.Fprint(os.Stderr, report)
+		if recursive && options.buildOptionsRecursionRefuse {
+			return valuetypes.CXCompilationError
+		}
 	}
 	module, stats, err := llvm.Emit(&image, llvmOptions)
 	if err != nil {
@@ -265,6 +284,14 @@ func buildLlvmOutputThread(mode output.Mode) bool {
 // form: a native executable holds machine code, not an image to read, and
 // has no vm to run one (decision D153).
 const buildLlvmCxirRefusal = "the program uses the cxir library, which has no native form, run it with cx or build an image"
+
+// buildLlvmHeapRefusal is why a program that uses the heap has no native
+// form yet: the C runtime has no heap, append, collector or len of a str.
+const buildLlvmHeapRefusal = "the program uses the heap or a str operation, which have no native form yet, run it with cx"
+
+// buildLlvmHostRefusal is why a program that reads the clock or calls os.Exit
+// has no native program yet.
+const buildLlvmHostRefusal = "the program reads the clock or calls os.Exit, which have no native form yet, run it with cx"
 
 // buildLlvmCompilerRefusal is why a program that calls sys/compiler has no
 // native form: it runs the Go compiler of cx, which a native executable does

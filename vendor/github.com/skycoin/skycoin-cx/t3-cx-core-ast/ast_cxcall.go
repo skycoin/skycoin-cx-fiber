@@ -6,19 +6,19 @@ import (
 	//"fmt"
 )
 
-func popStack(prgrm *CXProgram, call *CXCall) error {
+func stepReturnRun(prgrm *CXProgram, call *CXCall) error {
 	// going back to the previous call
-	prgrm.CallCounter--
-	if !prgrm.CallCounter.Valid() {
+	prgrm.CallStackTop--
+	if !prgrm.CallStackTop.Valid() {
 		// then the program finished
-		prgrm.Terminated = true
+		prgrm.ProgramHalted = true
 		return nil
 	}
 
 	// copying the outputs to the previous stack frame
-	returnAddr := &prgrm.CallStack[prgrm.CallCounter]
-	returnOp := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(returnAddr.Operator)
-	returnLine := returnAddr.Line
+	returnAddr := &prgrm.CallStack[prgrm.CallStackTop]
+	returnOp := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(returnAddr.Function)
+	returnLine := returnAddr.ExpressionIndex
 	returnFP := returnAddr.FramePointer
 	fp := call.FramePointer
 
@@ -33,7 +33,7 @@ func popStack(prgrm *CXProgram, call *CXCall) error {
 
 	cxAtomicOpOutputs := cxAtomicOp.OutputsGet(prgrm)
 	lenOuts := len(cxAtomicOpOutputs)
-	callOperatorOutputs := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Operator).OutputsGet(prgrm)
+	callOperatorOutputs := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Function).OutputsGet(prgrm)
 	for i, outputIdx := range callOperatorOutputs {
 		// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 		// Now an arena getter, site S0098.
@@ -53,14 +53,14 @@ func popStack(prgrm *CXProgram, call *CXCall) error {
 	// return the stack pointer to its previous state
 	prgrm.Stack.Pointer = fp
 	// we'll now execute the next command
-	prgrm.CallStack[prgrm.CallCounter].Line++
+	prgrm.CallStack[prgrm.CallStackTop].ExpressionIndex++
 	// calling the actual command
-	// prgrm.CallStack[prgrm.CallCounter].Call(prgrm)
+	// prgrm.CallStack[prgrm.CallStackTop].Call(prgrm)
 	return nil
 }
 
-func wipeDeclarationMemory(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator) error {
-	newCall := &prgrm.CallStack[prgrm.CallCounter]
+func stepDeclarationRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator) error {
+	newCall := &prgrm.CallStack[prgrm.CallStackTop]
 	newFP := newCall.FramePointer
 	cxAtomicOpOutputs := cxAtomicOp.OutputsGet(prgrm)
 	// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
@@ -104,22 +104,22 @@ func wipeDeclarationMemory(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator) error
 	return nil
 }
 
-func builtInOperatorRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtomicOperator, cxAtomicOpOperator *CXFunction, globalInputs *[]CXValue, globalOutputs *[]CXValue, fp valuetypes.Pointer) error {
+func stepNativeRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtomicOperator, callee *CXFunction, inputScratch *[]CXValue, outputScratch *[]CXValue, fp valuetypes.Pointer) error {
 	inputs := cxAtomicOp.InputsGet(prgrm)
 	inputCount := len(inputs)
 	// VIOLATION VMALLOC-002: grows the operand buffers only when RunBuffersPrepare
 	// has not sized them, #407.
-	if inputCount > len(*globalInputs) {
-		*globalInputs = make([]CXValue, inputCount)
+	if inputCount > len(*inputScratch) {
+		*inputScratch = make([]CXValue, inputCount)
 	}
-	inputValues := (*globalInputs)[:inputCount]
+	inputValues := (*inputScratch)[:inputCount]
 
 	outputs := cxAtomicOp.OutputsGet(prgrm)
 	outputCount := len(outputs)
-	if outputCount > len(*globalOutputs) {
-		*globalOutputs = make([]CXValue, outputCount)
+	if outputCount > len(*outputScratch) {
+		*outputScratch = make([]CXValue, outputCount)
 	}
-	outputValues := (*globalOutputs)[:outputCount]
+	outputValues := (*outputScratch)[:outputCount]
 
 	argIndex := 0
 	for inputIndex := 0; inputIndex < inputCount; inputIndex++ {
@@ -128,22 +128,30 @@ func builtInOperatorRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtom
 		inputTypeSignature := prgrm.CXTypeSignatureFromArrayGet(inputs[inputIndex])
 		value := &inputValues[inputIndex]
 		value.TypeSignature = inputTypeSignature
-		value.Size = inputTypeSignature.SizeGet(prgrm, false)
-		offset := FinalOffsetGet(prgrm, fp, nil, inputTypeSignature)
-		value.Offset = offset
-
-		var input *CXArgument
-		if inputTypeSignature.Type == TypeCXArgumentDeprecate {
-			// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
-			// Now an arena getter, site S0106.
-			input = prgrm.CXArgFromArrayGet(CXArgumentIndex(inputTypeSignature.Meta))
-
-			value.Type = input.Type
-			if input.Type == valuetypes.POINTER {
-				value.Type = input.PointerTargetType
-			}
+		if inputTypeSignature.Type == TypeAtomic {
+			// What SizeGet, FinalOffsetGet and TypeGet give an atomic operand (#417).
+			code := valuetypes.Code(inputTypeSignature.Meta)
+			value.Size = code.Size()
+			value.Offset = frameAddress(prgrm, fp, inputTypeSignature.Offset)
+			value.Type = code
 		} else {
-			value.Type = inputTypeSignature.TypeGet(prgrm)
+			value.Size = inputTypeSignature.SizeGet(prgrm, false)
+			offset := FinalOffsetGet(prgrm, fp, nil, inputTypeSignature)
+			value.Offset = offset
+
+			var input *CXArgument
+			if inputTypeSignature.Type == TypeCXArgumentDeprecate {
+				// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
+				// Now an arena getter, site S0106.
+				input = prgrm.CXArgFromArrayGet(CXArgumentIndex(inputTypeSignature.Meta))
+
+				value.Type = input.Type
+				if input.Type == valuetypes.POINTER {
+					value.Type = input.PointerTargetType
+				}
+			} else {
+				value.Type = inputTypeSignature.TypeGet(prgrm)
+			}
 		}
 
 		value.FramePointer = fp
@@ -158,22 +166,30 @@ func builtInOperatorRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtom
 
 		value := &outputValues[outputIndex]
 		value.TypeSignature = outputTypeSignature
-		value.Size = outputTypeSignature.SizeGet(prgrm, false)
-		offset := FinalOffsetGet(prgrm, fp, nil, outputTypeSignature)
-		value.Offset = offset
-
-		var output *CXArgument
-		if outputTypeSignature.Type == TypeCXArgumentDeprecate {
-			// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
-			// Now an arena getter, site S0109.
-			output = prgrm.CXArgFromArrayGet(CXArgumentIndex(outputTypeSignature.Meta))
-
-			value.Type = output.Type
-			if output.Type == valuetypes.POINTER {
-				value.Type = output.PointerTargetType
-			}
+		if outputTypeSignature.Type == TypeAtomic {
+			// What SizeGet, FinalOffsetGet and TypeGet give an atomic operand (#417).
+			code := valuetypes.Code(outputTypeSignature.Meta)
+			value.Size = code.Size()
+			value.Offset = frameAddress(prgrm, fp, outputTypeSignature.Offset)
+			value.Type = code
 		} else {
-			value.Type = outputTypeSignature.TypeGet(prgrm)
+			value.Size = outputTypeSignature.SizeGet(prgrm, false)
+			offset := FinalOffsetGet(prgrm, fp, nil, outputTypeSignature)
+			value.Offset = offset
+
+			var output *CXArgument
+			if outputTypeSignature.Type == TypeCXArgumentDeprecate {
+				// OBJMODEL: state.CXArgumentMng.CXArgumentGet(gid), phase 5 #327.
+				// Now an arena getter, site S0109.
+				output = prgrm.CXArgFromArrayGet(CXArgumentIndex(outputTypeSignature.Meta))
+
+				value.Type = output.Type
+				if output.Type == valuetypes.POINTER {
+					value.Type = output.PointerTargetType
+				}
+			} else {
+				value.Type = outputTypeSignature.TypeGet(prgrm)
+			}
 		}
 
 		value.FramePointer = fp
@@ -185,10 +201,10 @@ func builtInOperatorRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtom
 	if prgrm.RuntimeFaultRaised() {
 		return nil
 	}
-	if cxAtomicOpOperator.AtomicOPCode == opcodetable.OpLibraryCall {
-		libraryCall(prgrm, cxAtomicOpOperator, inputValues, outputValues)
-	} else if !OpcodeDispatch(prgrm, cxAtomicOpOperator.AtomicOPCode, inputValues, outputValues) {
-		RuntimeFaultRaise(prgrm, RuntimeOpcodeUnlinked(cxAtomicOpOperator.AtomicOPCode))
+	if callee.Opcode == opcodetable.OpLibraryCall {
+		libraryCall(prgrm, callee, inputValues, outputValues)
+	} else if !OpcodeDispatch(prgrm, callee.Opcode, inputValues, outputValues) {
+		RuntimeFaultRaise(prgrm, RuntimeOpcodeUnlinked(callee.Opcode))
 	}
 
 	// Expr points into fn.Expressions and is valid for this step only.
@@ -202,24 +218,24 @@ func builtInOperatorRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtom
 	return nil
 }
 
-func nonAtomicOperatorRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, cxAtomicOpOperator *CXFunction, fp valuetypes.Pointer) error {
+func stepCallRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, callee *CXFunction, fp valuetypes.Pointer) error {
 	//TODO: Is this only called for user defined functions?
 	/*
 	   It was not a native, so we need to create another call
 	   with the current expression's operator
 	*/
 	newFP := prgrm.Stack.Pointer
-	if !callPushCheck(prgrm, cxAtomicOpOperator) {
+	if !callPushCheck(prgrm, callee) {
 		return nil
 	}
 
 	// The inputs are copied before the push, so an error in one stops the
 	// caller, as it does on vm.
-	for c := valuetypes.Pointer(0); c < cxAtomicOpOperator.Size; c++ {
+	for c := valuetypes.Pointer(0); c < callee.Size; c++ {
 		prgrm.Memory[newFP+c] = 0
 	}
 
-	newCallOperatorInputs := cxAtomicOpOperator.InputsGet(prgrm)
+	newCallOperatorInputs := callee.InputsGet(prgrm)
 	for i, inputIdx := range cxAtomicOp.InputsGet(prgrm) {
 		// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 		// Now an arena getter, site S0112.
@@ -262,14 +278,14 @@ func nonAtomicOperatorRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, cxAtom
 	if prgrm.RuntimeFaultRaised() {
 		return nil
 	}
-	callPush(prgrm, cxAtomicOp.Operator, cxAtomicOpOperator)
+	callPush(prgrm, cxAtomicOp.Callee, callee)
 	return nil
 }
 
 // callPushCheck is false, with a stack overflow raised, when a call of
 // operator does not fit in the call stack or the stack. The caller stays the current call.
 func callPushCheck(prgrm *CXProgram, operator *CXFunction) bool {
-	if prgrm.CallCounter+1 >= opcodetable.CallStackSize || prgrm.Stack.Pointer+operator.Size > opcodetable.StackSize {
+	if prgrm.CallStackTop+1 >= opcodetable.CallStackSize || prgrm.Stack.Pointer+operator.Size > opcodetable.StackSize {
 		RuntimeFaultStackOverflowRaise(prgrm)
 		return false
 	}
@@ -282,23 +298,23 @@ func callPush(prgrm *CXProgram, gid CXFunctionGid, operator *CXFunction) {
 	if !callPushCheck(prgrm, operator) {
 		return
 	}
-	prgrm.CallCounter++
-	newCall := &prgrm.CallStack[prgrm.CallCounter]
-	newCall.Operator = gid
-	newCall.Line = 0
+	prgrm.CallStackTop++
+	newCall := &prgrm.CallStack[prgrm.CallStackTop]
+	newCall.Function = gid
+	newCall.ExpressionIndex = 0
 	newCall.FramePointer = prgrm.Stack.Pointer
 	prgrm.Stack.Pointer += operator.Size
 }
 
 // Call runs the next step of call, whose function fn is, the pointer the run
 // loop borrowed from CXFunctionMng for call.Operator.
-func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, globalInputs *[]CXValue, globalOutputs *[]CXValue) error {
+func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, inputScratch *[]CXValue, outputScratch *[]CXValue) error {
 	// CX is still single-threaded, so only one stack
-	if call.Line >= fn.LineCount {
+	if call.ExpressionIndex >= fn.ExpressionCount {
 		/*
 		   popping the stack
 		*/
-		err := popStack(prgrm, call)
+		err := stepReturnRun(prgrm, call)
 		if err != nil {
 			return err
 		}
@@ -311,11 +327,11 @@ func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, globalInputs *[]CXVal
 	*/
 
 	// A pointer, not a copy, so nothing escapes to the heap (VMALLOC-001, #407).
-	expr := &fn.Expressions[call.Line]
+	expr := &fn.Expressions[call.ExpressionIndex]
 	fp := call.FramePointer
 
 	if expr.Type == CXOperationTypeLine {
-		call.Line++
+		call.ExpressionIndex++
 		return nil
 	}
 	if operationCountEnabled {
@@ -335,13 +351,13 @@ func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, globalInputs *[]CXVal
 	if err != nil {
 		return err
 	}
-	cxAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Operator)
+	callee := prgrm.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Callee)
 	// if it's a native, then we just process the arguments with execNative
 	//TODO: WHEN WOULD OPERATOR EVER BE NIL?
-	if cxAtomicOpOperator == nil {
+	if callee == nil {
 		// then it's a declaration
 		// wiping this declaration's memory (removing garbage)
-		err := wipeDeclarationMemory(prgrm, cxAtomicOp)
+		err := stepDeclarationRun(prgrm, cxAtomicOp)
 		if err != nil {
 			return err
 		}
@@ -349,10 +365,10 @@ func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, globalInputs *[]CXVal
 			return nil
 		}
 
-		call.Line++
-	} else if cxAtomicOpOperator.BuiltIn() {
+		call.ExpressionIndex++
+	} else if callee.BuiltIn() {
 		//TODO: SLICES ARE NON ATOMIC
-		err := builtInOperatorRun(prgrm, expr, cxAtomicOp, cxAtomicOpOperator, globalInputs, globalOutputs, fp)
+		err := stepNativeRun(prgrm, expr, cxAtomicOp, callee, inputScratch, outputScratch, fp)
 		if err != nil {
 			return err
 		}
@@ -360,10 +376,10 @@ func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, globalInputs *[]CXVal
 			return nil
 		}
 
-		call.Line++
+		call.ExpressionIndex++
 	} else {
 		//NON-ATOMIC OPERATOR
-		err := nonAtomicOperatorRun(prgrm, cxAtomicOp, cxAtomicOpOperator, fp)
+		err := stepCallRun(prgrm, cxAtomicOp, callee, fp)
 		if err != nil {
 			return err
 		}

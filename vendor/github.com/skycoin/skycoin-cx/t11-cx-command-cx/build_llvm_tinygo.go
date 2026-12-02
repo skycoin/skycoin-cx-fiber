@@ -1,4 +1,4 @@
-package main
+package cx
 
 import (
 	"bytes"
@@ -69,9 +69,10 @@ func buildLlvmLinkerChoose(options buildOptions) (string, string) {
 // buildLlvmTinygoTarget is the code generation of a TinyGo target, from
 // tinygo info -json.
 type buildLlvmTinygoTarget struct {
-	buildLlvmTinygoTargetTriple   string
-	buildLlvmTinygoTargetCpu      string
-	buildLlvmTinygoTargetFeatures string
+	buildLlvmTinygoTargetTriple    string
+	buildLlvmTinygoTargetCpu       string
+	buildLlvmTinygoTargetFeatures  string
+	buildLlvmTinygoTargetStackSize uint64
 }
 
 // buildLlvmTinygoTargetRead runs tinygo info -json for target, the host when
@@ -106,6 +107,7 @@ func buildLlvmTinygoTargetRead(tinygo string, target string) (buildLlvmTinygoTar
 		buildLlvmTinygoTargetCpu:      field("cpu"),
 		buildLlvmTinygoTargetFeatures: field("features"),
 	}
+	codeGeneration.buildLlvmTinygoTargetStackSize = buildLlvmTinygoStackSizeParse(out)
 	if codeGeneration.buildLlvmTinygoTargetTriple == "" {
 		return codeGeneration, fmt.Errorf("%s info -json %s gives no llvm-target", tinygo, target)
 	}
@@ -157,7 +159,7 @@ func buildLlvmTinygoLlvmMajorParse(version []byte) int {
 const buildLlvmTinygoMain = `package main
 
 /*
-#cgo CFLAGS: -DCX_RT_TINYGO -O2 -w
+#cgo CFLAGS: -DCX_RT_TINYGO -DCX_RT_STACK_SIZE=%d -O2 -w
 #cgo LDFLAGS: %s
 #include <stdint.h>
 int32_t %s(int32_t, char **);
@@ -272,7 +274,7 @@ func buildLlvmTinygoNative(modulePath string, output string, target string, debu
 	}
 	files := map[string][]byte{
 		"go.mod":             []byte("module cxprogram\n\ngo 1.22\n"),
-		"main.go":            []byte(fmt.Sprintf(buildLlvmTinygoMain, object, buildLlvmTinygoEntryName, buildLlvmTinygoEntryName)),
+		"main.go":            []byte(fmt.Sprintf(buildLlvmTinygoMain, codeGeneration.buildLlvmTinygoTargetStackSize, object, buildLlvmTinygoEntryName, buildLlvmTinygoEntryName)),
 		llvm.RuntimeFileName: llvm.RuntimeC,
 	}
 	for name, content := range files {
@@ -324,4 +326,29 @@ func buildLlvmTinygoRun(tinygo string, directory string, args []string) error {
 		return fmt.Errorf("%s %s: %v", tinygo, args[0], err)
 	}
 	return nil
+}
+
+// buildLlvmTinygoStackSizeDefault is the stack of a TinyGo target whose
+// tinygo info gives no default-stack-size, the size of the wasip1 target.
+const buildLlvmTinygoStackSizeDefault = 65536
+
+// buildLlvmTinygoStackSizeParse returns the default-stack-size number of
+// tinygo info -json, which the stack guard of decision D143 takes 7/8 of.
+func buildLlvmTinygoStackSizeParse(targetJson []byte) uint64 {
+	marker := []byte(`"default-stack-size": `)
+	start := bytes.Index(targetJson, marker)
+	if start < 0 {
+		return buildLlvmTinygoStackSizeDefault
+	}
+	size := uint64(0)
+	for _, digit := range targetJson[start+len(marker):] {
+		if digit < '0' || digit > '9' {
+			break
+		}
+		size = size*10 + uint64(digit-'0')
+	}
+	if size == 0 {
+		return buildLlvmTinygoStackSizeDefault
+	}
+	return size
 }

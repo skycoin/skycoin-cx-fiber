@@ -9,8 +9,11 @@
 // its vm offset, so every pointer keeps its vm value. An indexed array whose
 // address stays in its function is an alloca too, and a global whose address
 // is never taken is its own LLVM global, see address.go. A load of a literal of
-// ImageReadOnly becomes a constant. Stack, depth, index, address and divide
-// checks stop the run with the exit code and message of the vm.
+// ImageReadOnly becomes a constant. Stack, index, address and divide checks
+// stop the run with the exit code and message of the vm. A recursive function
+// compiles like C, with no depth or stack check: the stack limit of the host
+// stops a runaway. Options.StackGuard adds the native stack pointer check of
+// decision D143 (requirement 14).
 package llvm
 
 import (
@@ -77,6 +80,12 @@ type Options struct {
 	// EntryName names the function that runs the program, main when it is
 	// empty. A TinyGo program, which has its own main, calls it by this name.
 	EntryName string
+	// StackBytes is the native stack a recursive program may use below the
+	// frame of its entry. 0 leaves it to the runtime, see cx_rt_stack_start.
+	StackBytes uint64
+	// StackGuard makes a function in or reaching a cycle of calls check the
+	// native stack pointer at entry (D143). Off by default, requirement 14.
+	StackGuard bool
 }
 
 // Stats counts the instructions of a module by how they were emitted.
@@ -143,6 +152,9 @@ type emitter struct {
 	layouts []funcLayout
 	// framePointerCheck says that a call checks fp against the stack end.
 	framePointerCheck bool
+	// stackGuard says that some function checks the native stack pointer,
+	// so the entry sets the limit first.
+	stackGuard bool
 	// callGraph is the call graph of the image, see framePointerPlan.
 	callGraph ir.CallGraph
 	// globals are the regions of the data segment that the instructions
@@ -155,13 +167,16 @@ type emitter struct {
 }
 
 // funcLayout is the frame and scratch regions of a function, whether it
-// takes the frame pointer fp and the call depth, and its address slots that hold an offset
-// into a region kept out of cx_mem, by the pc that writes or reads them.
+// takes the frame pointer fp, whether it checks the native stack pointer at
+// entry, whether every path of it calls into a cycle again, and its address
+// slots that hold an offset into a region kept out of cx_mem, by the pc that
+// writes or reads them.
 type funcLayout struct {
 	funcLayoutFrame        []region
 	funcLayoutScratch      []region
 	funcLayoutFramePointer bool
-	funcLayoutDepth        bool
+	funcLayoutStackGuard   bool
+	funcLayoutCycleEndless bool
 	funcLayoutProducers    map[uint32]addressProducer
 	funcLayoutUses         map[uint32]addressProducer
 }
@@ -275,6 +290,12 @@ func (e *emitter) entry() {
 		e.line("call void @llvm.memcpy.p0.p0.i64(ptr getelementptr (i8, ptr @cx_mem, i64 %d), ptr @cx_init.%d, i64 %d, i1 false)", image.ImageDataStart+uint32(run[0]), i, run[1]-run[0])
 	}
 	e.declare("llvm.memcpy", "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+	if e.stackGuard {
+		e.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
+		e.declare("cx_rt_stack_start", "declare void @cx_rt_stack_start(ptr, i64)")
+		e.line("%%stack_base = call ptr @llvm.stacksave.p0()")
+		e.line("call void @cx_rt_stack_start(ptr %%stack_base, i64 %d)", e.options.StackBytes)
+	}
 	if image.ImageEntryInit != ir.ImageFuncNone {
 		e.entryCall(image.ImageEntryInit, 0)
 	}
@@ -288,14 +309,11 @@ func (e *emitter) entry() {
 	e.out.Write(e.body.Bytes())
 }
 
-// entryCall calls function id from main at depth 0 with its frame at fp.
+// entryCall calls function id from main with its frame at fp.
 func (e *emitter) entryCall(id uint32, fp uint32) {
 	var params []string
 	if e.layouts[id].funcLayoutFramePointer {
 		params = append(params, fmt.Sprintf("i32 %d", fp))
-	}
-	if e.layouts[id].funcLayoutDepth {
-		params = append(params, "i32 0")
 	}
 	args := strings.Join(params, ", ")
 	e.line("call %s %s(%s)", e.returnType(&e.image.ImageFuncs[id]), e.funcName(id), args)
@@ -310,57 +328,33 @@ func (e *emitter) framePointerEntry() uint32 {
 	return e.image.ImageFuncs[e.image.ImageEntryInit].FuncFrameSize
 }
 
-// framePointerPlan decides which functions take the call depth and the
-// frame pointer fp, and whether a call checks fp against the stack end
-// (optimizations 0003 and 0004). A function takes the depth and checks it
-// when it is in a cycle of calls or calls into one, so a recursive call
-// sees the depth vm counts. A program that may reach the depth limit
-// without recursion checks it everywhere.
+// framePointerPlan decides which functions check the native stack pointer
+// and take the frame pointer fp, and whether a call checks fp against the
+// stack end (optimizations 0003 and 0004, decision D143). With
+// Options.StackGuard a function checks the native stack at entry when it
+// is in a cycle of calls or calls into one. No function counts the depth.
 //
-// The fp check is left out when the stack fits: without recursion the
-// stack the call graph gives, with recursion the deepest chain the depth
-// check allows with every frame as large as the largest, plus the stack of
-// the functions that call no cycle, as the depth check then stops the run
-// first. Without the check, a function takes fp only when a region of its
-// frame stays in cx_mem, it calls a library opcode, whose block lies at sp,
-// or it calls a function that takes fp.
+// A function takes fp only when a region of its frame stays in cx_mem, it
+// calls a library opcode, whose block lies at sp, or it calls a function
+// that takes fp. The fp check is left out when the stack fits: without
+// recursion the stack the call graph gives. With recursion every function
+// takes fp and checks it when a function of a cycle takes fp, as its frames
+// then fill cx_mem without bound. Otherwise the frames on the way to a
+// cycle and the deepest stack of the functions that call no cycle must fit,
+// and the stack vm fills at its frame limit.
 func (e *emitter) framePointerPlan() {
 	image := e.image
 	e.callGraph = ir.CallGraphBuild(image)
 	graph := &e.callGraph
-	depthEverywhere := graph.CallGraphBounded && graph.CallGraphDepth+2 >= ir.ImageCallDepthMax
-	stackFree := uint32(0)
-	for id := range image.ImageFuncs {
-		e.layouts[id].funcLayoutDepth = depthEverywhere || graph.CallGraphReachesCycle[id]
-		if !graph.CallGraphReachesCycle[id] {
-			stackFree = max(stackFree, graph.CallGraphStackOf[id])
-		}
-	}
-	frameMax := uint32(0)
-	for id := range image.ImageFuncs {
-		fn := &image.ImageFuncs[id]
-		if len(fn.FuncCode) == 0 {
-			continue
-		}
-		frameMax = max(frameMax, fn.FuncFrameSize)
-		for pc := range fn.FuncCode {
-			if fn.FuncCode[pc].InstrOpcode == ir.OpcodeCallFrame {
-				frameMax = max(frameMax, fn.FuncCode[pc].InstrN)
-			}
-		}
-	}
-	if graph.CallGraphBounded {
-		e.framePointerCheck = graph.CallGraphStack > image.ImageStackSize
-	} else {
-		e.framePointerCheck = uint64(e.framePointerEntry())+uint64(ir.ImageCallDepthMax)*uint64(frameMax)+uint64(stackFree) > uint64(image.ImageStackSize)
-	}
 	for id := range image.ImageFuncs {
 		fn := &image.ImageFuncs[id]
 		if len(fn.FuncCode) == 0 {
 			continue
 		}
 		layout := &e.layouts[id]
-		layout.funcLayoutFramePointer = e.framePointerCheck
+		layout.funcLayoutStackGuard = e.options.StackGuard && graph.CallGraphReachesCycle[id]
+		layout.funcLayoutCycleEndless = e.options.StackGuard && graph.CallGraphCycle[id] && !e.cycleReturnReached(fn)
+		e.stackGuard = e.stackGuard || layout.funcLayoutStackGuard
 		for _, r := range layout.funcLayoutFrame {
 			layout.funcLayoutFramePointer = layout.funcLayoutFramePointer || r.regionShadow
 		}
@@ -385,6 +379,84 @@ func (e *emitter) framePointerPlan() {
 			}
 		}
 	}
+	if graph.CallGraphBounded {
+		e.framePointerCheck = graph.CallGraphStack > image.ImageStackSize
+	} else {
+		e.framePointerCheck = e.framePointerRecursiveStack() > uint64(image.ImageStackSize)
+	}
+	if !e.framePointerCheck {
+		return
+	}
+	for id := range image.ImageFuncs {
+		if len(image.ImageFuncs[id].FuncCode) > 0 {
+			e.layouts[id].funcLayoutFramePointer = true
+		}
+	}
+}
+
+// cycleReturnReached reports whether some path of fn reaches a return
+// without a call of a function in a cycle, a base case of its recursion.
+func (e *emitter) cycleReturnReached(fn *ir.Func) bool {
+	seen := make([]bool, len(fn.FuncCode))
+	pending := []uint32{0}
+	for len(pending) > 0 {
+		pc := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if int(pc) >= len(fn.FuncCode) || seen[pc] {
+			continue
+		}
+		seen[pc] = true
+		in := &fn.FuncCode[pc]
+		switch {
+		case in.InstrOpcode == ir.OpcodeReturn:
+			return true
+		case in.InstrOpcode == ir.OpcodeJump:
+			pending = append(pending, in.InstrM)
+		case in.InstrOpcode == ir.OpcodeJumpIf:
+			pending = append(pending, in.InstrM, in.InstrN)
+		case in.InstrOpcode == ir.OpcodeCall && e.callGraph.CallGraphCycle[in.InstrM]:
+		default:
+			pending = append(pending, pc+1)
+		}
+	}
+	return false
+}
+
+// framePointerRecursiveStack bounds the stack in cx_mem of a program with a
+// cycle of calls: no bound when a function of a cycle takes fp, else every
+// frame on the way to a cycle once, past *init, and the deepest stack of
+// the functions that call no cycle. It is at least the stack of vm at its
+// 1000 frames each as large as the largest, so a -stack-size that vm could
+// fill keeps the vm stack check.
+func (e *emitter) framePointerRecursiveStack() uint64 {
+	image := e.image
+	graph := &e.callGraph
+	stack := uint64(e.framePointerEntry())
+	stackFree, frameMax := uint32(0), uint32(0)
+	for id := range image.ImageFuncs {
+		fn := &image.ImageFuncs[id]
+		if len(fn.FuncCode) == 0 {
+			continue
+		}
+		below := uint32(0)
+		for pc := range fn.FuncCode {
+			if fn.FuncCode[pc].InstrOpcode == ir.OpcodeCallFrame {
+				below = max(below, fn.FuncCode[pc].InstrN)
+			}
+		}
+		frameMax = max(frameMax, fn.FuncFrameSize, below)
+		switch {
+		case graph.CallGraphCycle[id] && e.layouts[id].funcLayoutFramePointer:
+			return ^uint64(0)
+		case graph.CallGraphCycle[id]:
+		case graph.CallGraphReachesCycle[id]:
+			stack += uint64(fn.FuncFrameSize) + uint64(below)
+		default:
+			stackFree = max(stackFree, graph.CallGraphStackOf[id])
+		}
+	}
+	vmStack := uint64(e.framePointerEntry()) + uint64(ir.ImageCallDepthMax)*uint64(frameMax)
+	return max(stack, vmStack) + uint64(stackFree)
 }
 
 func llvmBytes(raw []byte) string {
@@ -543,6 +615,8 @@ func accesses(in *ir.Instr) []access {
 		return []access{{0, typeSize(valuetypes.Code(m)), false}}
 	case ir.OpcodePrintStr:
 		return []access{{0, pointerSize, false}}
+	case ir.OpcodeI32Constant:
+		return []access{{2, 4, false}}
 	}
 	fact := &opcodeFacts[in.InstrOpcode]
 	if fact.OpcodeFactName == "" {
@@ -812,6 +886,23 @@ func (e *emitter) coldStop(label string, stop Stop, pc uint32) {
 	fmt.Fprintf(&e.cold, "%s:\n  call void @cx_rt_stop(i32 %d, ptr %s)\n  unreachable\n", label, e.options.StopCodes[stop], text)
 }
 
+// stackGuardEmit ends the entry block with the native stack check of
+// decision D143: the stack pointer below cx_rt_stack_limit stops the run
+// with the stack overflow of vm and the byte limit, else it goes on at pc 0.
+func (e *emitter) stackGuardEmit() {
+	e.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
+	e.declare("cx_rt_stack_limit", "@cx_rt_stack_limit = external global i64")
+	e.declare("cx_rt_stack_stop", "declare void @cx_rt_stack_stop(i32, ptr) noreturn cold nounwind")
+	e.line("%%stack_now = call ptr @llvm.stacksave.p0()")
+	e.line("%%stack_now64 = ptrtoint ptr %%stack_now to i64")
+	e.line("%%stack_limit = load i64, ptr @cx_rt_stack_limit, align 8")
+	e.line("%%stack_over = icmp ult i64 %%stack_now64, %%stack_limit")
+	stop := e.newLabel("stop")
+	e.line("br i1 %%stack_over, label %%%s, label %%pc0, !prof !0", stop)
+	text := e.str(e.stopText(0, StopStackOverflow))
+	fmt.Fprintf(&e.cold, "%s:\n  call void @cx_rt_stack_stop(i32 %d, ptr %s)\n  unreachable\n", stop, e.options.StopCodes[StopStackOverflow], text)
+}
+
 func (e *emitter) emitFunction(id uint32, fn *ir.Func) error {
 	e.function, e.currentFunction, e.localCount = id, fn, 0
 	e.cold.Reset()
@@ -821,9 +912,6 @@ func (e *emitter) emitFunction(id uint32, fn *ir.Func) error {
 	var params []string
 	if layout.funcLayoutFramePointer {
 		params = append(params, "i32 %fp")
-	}
-	if layout.funcLayoutDepth {
-		params = append(params, "i32 %depth")
 	}
 	for i, slot := range fn.FuncInputs {
 		params = append(params, fmt.Sprintf("%s %%in%d", valueType(slot.SlotSize), i))
@@ -859,7 +947,11 @@ func (e *emitter) emitFunction(id uint32, fn *ir.Func) error {
 		}
 		e.line("store %s %%in%d, ptr %s, align 1", valueType(slot.SlotSize), i, p)
 	}
-	e.line("br label %%pc0")
+	if layout.funcLayoutStackGuard {
+		e.stackGuardEmit()
+	} else {
+		e.line("br label %%pc0")
+	}
 
 	leaders := funcLeaders(fn)
 	terminated := true
@@ -979,6 +1071,8 @@ func (e *emitter) instr(pc uint32, in *ir.Instr) error {
 		e.call.pendingCallArgs[in.InstrC] = v
 		e.call.pendingCallSizes[in.InstrC] = in.InstrN
 		return nil
+	case ir.OpcodeI32Constant:
+		return e.store(in, 2, "i32", 4, strconv.FormatInt(int64(int32(in.InstrM)), 10))
 	case ir.OpcodeCall:
 		return e.instrCall(in)
 	case ir.OpcodeCallResult:
@@ -1038,11 +1132,6 @@ func (e *emitter) instrCallFrame(pc uint32, in *ir.Instr) error {
 		return fmt.Errorf("nested call")
 	}
 	e.call = pendingCall{pendingCallActive: true, pendingCallFrame: in.InstrN, pendingCallArgs: map[uint32]string{}, pendingCallSizes: map[uint32]uint32{}}
-	if e.layouts[e.function].funcLayoutDepth {
-		d := e.localNew()
-		e.line("%s = icmp uge i32 %%depth, %d", d, ir.ImageCallDepthMax-1)
-		e.check(d, StopStackOverflow, pc)
-	}
 	if !e.framePointerCheck {
 		return nil
 	}
@@ -1066,11 +1155,6 @@ func (e *emitter) instrCall(in *ir.Instr) error {
 	if e.layouts[in.InstrM].funcLayoutFramePointer {
 		args = append(args, "i32 %sp")
 	}
-	if e.layouts[in.InstrM].funcLayoutDepth {
-		d := e.localNew()
-		e.line("%s = add i32 %%depth, 1", d)
-		args = append(args, "i32 "+d)
-	}
 	used := 0
 	for _, slot := range callee.FuncInputs {
 		typ := valueType(slot.SlotSize)
@@ -1088,12 +1172,18 @@ func (e *emitter) instrCall(in *ir.Instr) error {
 		return fmt.Errorf("argument outside the callee inputs")
 	}
 	rt := e.returnType(callee)
+	// A function that cannot return without recursing again keeps its calls
+	// off the tail, so it reaches the stack guard instead of looping.
+	call := "call"
+	if e.layouts[e.function].funcLayoutCycleEndless && e.callGraph.CallGraphCycle[in.InstrM] {
+		call = "notail call"
+	}
 	if rt == "void" {
-		e.line("call void %s(%s)", e.funcName(in.InstrM), strings.Join(args, ", "))
+		e.line("%s void %s(%s)", call, e.funcName(in.InstrM), strings.Join(args, ", "))
 		e.result = ""
 	} else {
 		e.result = e.localNew()
-		e.line("%s = call %s %s(%s)", e.result, rt, e.funcName(in.InstrM), strings.Join(args, ", "))
+		e.line("%s = %s %s %s(%s)", e.result, call, rt, e.funcName(in.InstrM), strings.Join(args, ", "))
 	}
 	e.resultOf = in.InstrM
 	e.resultBlock = false

@@ -215,8 +215,8 @@ func parseOperator(prgrm *ast.CXProgram, expr *ast.CXExpression) bool {
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return false
 	}
-	exprAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(exprAtomicOp.Operator)
-	if exprAtomicOpOperator != nil && exprAtomicOpOperator.AtomicOPCode > opcodetable.StartParseOps && exprAtomicOpOperator.AtomicOPCode < opcodetable.EndParseOps {
+	exprAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(exprAtomicOp.Callee)
+	if exprAtomicOpOperator != nil && exprAtomicOpOperator.Opcode > opcodetable.StartParseOps && exprAtomicOpOperator.Opcode < opcodetable.EndParseOps {
 		return true
 	}
 	return false
@@ -227,10 +227,10 @@ func parseOperator(prgrm *ast.CXProgram, expr *ast.CXExpression) bool {
 // the expression `sa + sb` is not valid if they are struct instances.
 func UndValidTypesCheck(prgrm *ast.CXProgram, exprs []ast.CXExpression, currIndex int) {
 	expressionIdx := exprs[currIndex].Index
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[expressionIdx].Operator)
-	if expressionOperator != nil && ast.OpcodeOperator(expressionOperator.AtomicOPCode) && !ArgsAllBasicTypes(prgrm, &exprs[currIndex]) {
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(prgrm.CXAtomicOps[expressionIdx].Callee)
+	if expressionOperator != nil && ast.OpcodeOperator(expressionOperator.Opcode) && !ArgsAllBasicTypes(prgrm, &exprs[currIndex]) {
 		file, line := expressionLine(prgrm, exprs, currIndex)
-		prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeOperatorArgumentTypes, file, line, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(opcodetable.OpcodeNameOf(expressionOperator.AtomicOPCode))})
+		prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeOperatorArgumentTypes, file, line, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(opcodetable.OpcodeNameOf(expressionOperator.Opcode))})
 	}
 }
 
@@ -389,7 +389,7 @@ func FunctionDeclaration(prgrm *ast.CXProgram, fnIdx ast.CXFunctionGid, inputs, 
 	for _, slot := range symbolTable.escapedSlots {
 		gcRootAddEscapeSlot(fn, slot.escapeSlotOffset)
 	}
-	fn.LineCount = len(fn.Expressions)
+	fn.ExpressionCount = len(fn.Expressions)
 	fn.Size = offset
 
 	releaseFunctionSymbols(prgrm, symbolTable)
@@ -424,23 +424,23 @@ func TypedOperatorResolve(prgrm *ast.CXProgram, exprs []ast.CXExpression, currIn
 		return
 	}
 
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	if expressionOperator == nil {
 		return
 	}
-	if ast.OpcodeOperator(expressionOperator.AtomicOPCode) {
+	if ast.OpcodeOperator(expressionOperator.Opcode) {
 		atomicType := operatorOperandType(prgrm, expression.InputsGet(prgrm)[0])
 
-		typedOp := opcodetable.OpcodeOperatorOf(atomicType, expressionOperator.AtomicOPCode)
+		typedOp := opcodetable.OpcodeOperatorOf(atomicType, expressionOperator.Opcode)
 		if typedOp == 0 {
-			if !opcodetable.OpcodeHandled(expressionOperator.AtomicOPCode) {
+			if !opcodetable.OpcodeHandled(expressionOperator.Opcode) {
 				file, line := expressionLine(prgrm, exprs, currIndex)
-				prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeOperatorArgumentTypes, file, line, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(opcodetable.OpcodeNameOf(expressionOperator.AtomicOPCode))})
+				prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeOperatorArgumentTypes, file, line, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(opcodetable.OpcodeNameOf(expressionOperator.Opcode))})
 			}
 			return
 		}
 
-		expressionOperator.AtomicOPCode = typedOp
+		expressionOperator.Opcode = typedOp
 
 	}
 }
@@ -527,12 +527,12 @@ func checkOperatorOperands(prgrm *ast.CXProgram, exprs []ast.CXExpression, currI
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
-	if expressionOperator == nil || !ast.OpcodeOperator(expressionOperator.AtomicOPCode) || len(expression.InputsGet(prgrm)) == 0 {
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
+	if expressionOperator == nil || !ast.OpcodeOperator(expressionOperator.Opcode) || len(expression.InputsGet(prgrm)) == 0 {
 		return
 	}
 
-	opCode := expressionOperator.AtomicOPCode
+	opCode := expressionOperator.Opcode
 	sym := operatorSymbols[opCode]
 	code := ast.CompileErrorCodeNil
 	switch operatorOperandType(prgrm, expression.InputsGet(prgrm)[0]) {
@@ -577,8 +577,8 @@ func checkOperatorResultType(prgrm *ast.CXProgram, exprs []ast.CXExpression, cur
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
-	if expressionOperator == nil || !ast.OpcodeOperator(expressionOperator.AtomicOPCode) || ast.OpcodeOperatorComparison(expressionOperator.AtomicOPCode) {
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
+	if expressionOperator == nil || !ast.OpcodeOperator(expressionOperator.Opcode) || ast.OpcodeOperatorComparison(expressionOperator.Opcode) {
 		return
 	}
 	inputs := expression.InputsGet(prgrm)
@@ -591,7 +591,7 @@ func checkOperatorResultType(prgrm *ast.CXProgram, exprs []ast.CXExpression, cur
 		return
 	}
 	inputTypeSig := prgrm.CXTypeSignatureFromArrayGet(inputs[0])
-	if typeSignatureUndefined(prgrm, inputTypeSig) || opcodetable.OpcodeOperatorOf(operatorOperandType(prgrm, inputs[0]), expressionOperator.AtomicOPCode) == 0 {
+	if typeSignatureUndefined(prgrm, inputTypeSig) || opcodetable.OpcodeOperatorOf(operatorOperandType(prgrm, inputs[0]), expressionOperator.Opcode) == 0 {
 		return
 	}
 	inputType := ast.FormattedTypeGet(prgrm, inputTypeSig)
@@ -635,7 +635,7 @@ func FunctionCall(prgrm *ast.CXProgram, exprs []ast.CXExpression, arguments [][]
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return nil
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	if expressionOperator == nil {
 		// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 		// Now an arena getter, site S0745.
@@ -660,11 +660,11 @@ func FunctionCall(prgrm *ast.CXProgram, exprs []ast.CXExpression, arguments [][]
 		}
 
 		if op, err := prgrm.FunctionGet(opName, opPkg.Name); err == nil && fieldless {
-			expression.Operator = prgrm.CXProgramFunctionGid(op)
+			expression.Callee = prgrm.CXProgramFunctionGid(op)
 		} else if fieldless {
 			// then it's not a possible method call
 			prgrm.CXProgramCompileErrorAdd(ast.CompileErrorCodeMessage, CurrentFile, LineNo, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(err.Error())})
-			expression.Operator = invalidFunctionIndex(prgrm, opPkgIdx, opName)
+			expression.Callee = invalidFunctionIndex(prgrm, opPkgIdx, opName)
 		} else {
 			// The receiver names the method as its last field and is the first input.
 			exprs[len(exprs)-1].ExpressionType = ast.CXExpressionTypeMethodCall
@@ -704,7 +704,7 @@ func FunctionCall(prgrm *ast.CXProgram, exprs []ast.CXExpression, arguments [][]
 			CompileErrorStatementAdd(prgrm, err.Error())
 			return nil
 		}
-		inpExprAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(inpExprAtomicOp.Operator)
+		inpExprAtomicOpOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(inpExprAtomicOp.Callee)
 
 		inpExprCXLine, err := prgrm.PreviousCXLineGet(args, i)
 		if err != nil {
@@ -717,7 +717,7 @@ func FunctionCall(prgrm *ast.CXProgram, exprs []ast.CXExpression, arguments [][]
 			continue
 		}
 
-		if inpExprAtomicOpOperator != nil && inpExprAtomicOpOperator.AtomicOPCode == opcodetable.OpJmp {
+		if inpExprAtomicOpOperator != nil && inpExprAtomicOpOperator.Opcode == opcodetable.OpJmp {
 			// A short-circuit jmp of && or || inside an argument.
 			nestedExprs = append(nestedExprs, inpExpr)
 			continue
@@ -989,7 +989,7 @@ func OperatorExpressionOutputsSize(prgrm *ast.CXProgram, expr *ast.CXExpression)
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 
 	if expr.UndTyped(prgrm) {
 		for _, outputIdx := range expression.OutputsGet(prgrm) {
@@ -1006,7 +1006,7 @@ func OperatorExpressionOutputsSize(prgrm *ast.CXProgram, expr *ast.CXExpression)
 				out := prgrm.CXArgFromArrayGet(outIdx)
 
 				size := valuetypes.Pointer(1)
-				if !ast.OpcodeOperatorComparison(expressionOperator.AtomicOPCode) {
+				if !ast.OpcodeOperatorComparison(expressionOperator.Opcode) {
 					// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 					// Now an arena getter, site S0785.
 					expressionInputTypeSig := prgrm.CXTypeSignatureFromArrayGet(expression.InputsGet(prgrm)[0])
@@ -1039,7 +1039,7 @@ func OperatorExpressionOutputsSize(prgrm *ast.CXProgram, expr *ast.CXExpression)
 // sliceResultTemporaryTypeAdopt gives the temporary result of a []und
 // built-in, as in len(append(s, v)), the slice type of its resolved input s.
 func sliceResultTemporaryTypeAdopt(prgrm *ast.CXProgram, expression *ast.CXAtomicOperator) {
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	if operator == nil || !operator.BuiltIn() || len(expression.InputsGet(prgrm)) == 0 || len(expression.OutputsGet(prgrm)) != 1 {
 		return
 	}
@@ -1172,10 +1172,10 @@ func testExpressionResolve(prgrm *ast.CXProgram, exprs []ast.CXExpression, currI
 		return
 	}
 
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 
 	if expressionOperator != nil {
-		opCode := expressionOperator.AtomicOPCode
+		opCode := expressionOperator.Opcode
 		if (opCode == opcodetable.OpAssert || opCode == opcodetable.OpTest || opCode == opcodetable.OpPanic) && len(expression.InputsGet(prgrm)) >= 2 {
 			var inp1Type, inp2Type string
 
@@ -1190,7 +1190,7 @@ func testExpressionResolve(prgrm *ast.CXProgram, exprs []ast.CXExpression, currI
 			inp2Type = ast.FormattedTypeGet(prgrm, expressionInputSecondTypeSig)
 			if inp1Type != inp2Type {
 				file, line := expressionLine(prgrm, exprs, currIndex)
-				prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeInputTypesNotEqual, file, line, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(opcodetable.OpcodeNameOf(expressionOperator.AtomicOPCode)), prgrm.CXProgramCompileErrorText(inp1Type), prgrm.CXProgramCompileErrorText(inp2Type)})
+				prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeInputTypesNotEqual, file, line, ast.CompileErrorOperands{prgrm.CXProgramCompileErrorText(opcodetable.OpcodeNameOf(expressionOperator.Opcode)), prgrm.CXProgramCompileErrorText(inp1Type), prgrm.CXProgramCompileErrorText(inp2Type)})
 			}
 		}
 	}
@@ -1439,7 +1439,7 @@ func RedeclaredCheck(prgrm *ast.CXProgram, symbolTable *SymbolTable, expr *ast.C
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 
 	if expressionOperator == nil && len(expression.OutputsGet(prgrm)) > 0 && len(expression.InputsGet(prgrm)) == 0 {
 		if len(symbolTable.symbolsIndex) == 0 {
@@ -1479,7 +1479,7 @@ func RedeclaredCheck(prgrm *ast.CXProgram, symbolTable *SymbolTable, expr *ast.C
 	}
 }
 
-// GoTosResolve sets the ThenLines value if the expression is a goto.
+// GoTosResolve sets the ThenDelta value if the expression is a goto.
 //
 // Input arguments description:
 //
@@ -1492,13 +1492,13 @@ func GoTosResolve(prgrm *ast.CXProgram, exprs []ast.CXExpression) {
 			CompileErrorStatementAdd(prgrm, err.Error())
 			return
 		}
-		expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+		expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 		expressionOperatorInputs := expressionOperator.InputsGet(prgrm)
 		expressionOperatorOutputs := expressionOperator.OutputsGet(prgrm)
 
 		opGotoFn := ast.NativeFunctionOf(prgrm, opcodetable.OpGoto)
 		opGoto := false
-		if expressionOperator != nil && expressionOperator.AtomicOPCode == opGotoFn.AtomicOPCode && len(expressionOperatorInputs) == len(opGotoFn.Inputs) && len(expressionOperatorOutputs) == len(opGotoFn.Outputs) {
+		if expressionOperator != nil && expressionOperator.Opcode == opGotoFn.Opcode && len(expressionOperatorInputs) == len(opGotoFn.Inputs) && len(expressionOperatorOutputs) == len(opGotoFn.Outputs) {
 			opGoto = true
 		}
 		if opGoto {
@@ -1512,8 +1512,8 @@ func GoTosResolve(prgrm *ast.CXProgram, exprs []ast.CXExpression) {
 				}
 
 				if expressionToGoTo.Label == expression.Label && i != j {
-					// ElseLines is used because arg's default val is false
-					expression.ThenLines = j - i - 1
+					// ElseDelta is used because arg's default val is false
+					expression.ThenDelta = j - i - 1
 					labelFound = true
 					break
 				}
@@ -1551,7 +1551,7 @@ func checkMatchParamTypes(prgrm *ast.CXProgram, expr *ast.CXExpression, expected
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 
 	for i, expectedTypeSigIdx := range expected {
 		var receivedType, expectedType string
@@ -1614,7 +1614,7 @@ func checkMatchParamTypes(prgrm *ast.CXProgram, expr *ast.CXExpression, expected
 		}
 
 		var expressionOutputTypeSig *ast.CXTypeSignature
-		if expressionOperator.AtomicOPCode == opcodetable.OpIdentity {
+		if expressionOperator.Opcode == opcodetable.OpIdentity {
 			// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 			// Now an arena getter, site S0823.
 			expressionOutputTypeSig = prgrm.CXTypeSignatureFromArrayGet(expression.OutputsGet(prgrm)[0])
@@ -1623,7 +1623,7 @@ func checkMatchParamTypes(prgrm *ast.CXProgram, expr *ast.CXExpression, expected
 		// FIXME: There are some expressions added by the cxgo where temporary variables are used.
 		// These temporary variables' types are not properly being set. That's why we use !cxcore.TemporaryVariable to
 		// exclude these cases for now.
-		if expressionOperator.AtomicOPCode == opcodetable.OpIdentity && !TemporaryVariable(prgrm, expressionOutputTypeSig.Name) {
+		if expressionOperator.Opcode == opcodetable.OpIdentity && !TemporaryVariable(prgrm, expressionOutputTypeSig.Name) {
 			var outType, inpType string
 
 			// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
@@ -1716,7 +1716,7 @@ func TypesCheck(prgrm *ast.CXProgram, exprs []ast.CXExpression, currIndex int) b
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return false
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	exprCXLine, _ := prgrm.PreviousCXLineGet(exprs, currIndex)
 
 	if expressionOperator != nil {
@@ -1729,7 +1729,7 @@ func TypesCheck(prgrm *ast.CXProgram, exprs []ast.CXExpression, currIndex int) b
 		}
 	}
 
-	if expressionOperator != nil && expressionOperator.BuiltIn() && expressionOperator.AtomicOPCode == opcodetable.OpIdentity {
+	if expressionOperator != nil && expressionOperator.BuiltIn() && expressionOperator.Opcode == opcodetable.OpIdentity {
 		for i := range expression.InputsGet(prgrm) {
 			var expectedType string
 			var receivedType string
@@ -1820,13 +1820,13 @@ func StringAssignmentPassBySet(prgrm *ast.CXProgram, expr *ast.CXExpression) {
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	expressionOperatorInputs := expressionOperator.InputsGet(prgrm)
 	expressionOperatorOutputs := expressionOperator.OutputsGet(prgrm)
 
 	opIdentFn := ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity)
 	opIdent := false
-	if expressionOperator != nil && expressionOperator.AtomicOPCode == opIdentFn.AtomicOPCode && len(expressionOperatorInputs) == len(opIdentFn.Inputs) && len(expressionOperatorOutputs) == len(opIdentFn.Outputs) {
+	if expressionOperator != nil && expressionOperator.Opcode == opIdentFn.Opcode && len(expressionOperatorInputs) == len(opIdentFn.Inputs) && len(expressionOperatorOutputs) == len(opIdentFn.Outputs) {
 		opIdent = true
 	}
 	if opIdent {
@@ -1933,7 +1933,7 @@ func ShortDeclarationComplete(prgrm *ast.CXProgram, expr *ast.CXExpression, expr
 		var argStructType *ast.CXStruct
 		if expr.TypeMethodCall() {
 
-			expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+			expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 			expressionOperatorOutputs := expressionOperator.OutputsGet(prgrm)
 			if len(expressionOperatorOutputs) == 0 {
 				return
@@ -2144,13 +2144,13 @@ func SliceAssignmentComplete(prgrm *ast.CXProgram, expr *ast.CXExpression) {
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	expressionOperatorInputs := expressionOperator.InputsGet(prgrm)
 	expressionOperatorOutputs := expressionOperator.OutputsGet(prgrm)
 
 	opIdentFn := ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity)
 	opIdent := false
-	if expressionOperator != nil && expressionOperator.AtomicOPCode == opIdentFn.AtomicOPCode && len(expressionOperatorInputs) == len(opIdentFn.Inputs) && len(expressionOperatorOutputs) == len(opIdentFn.Outputs) {
+	if expressionOperator != nil && expressionOperator.Opcode == opIdentFn.Opcode && len(expressionOperatorInputs) == len(opIdentFn.Inputs) && len(expressionOperatorOutputs) == len(opIdentFn.Outputs) {
 		opIdent = true
 	}
 
@@ -2436,7 +2436,7 @@ func MethodCallResolve(prgrm *ast.CXProgram, expr *ast.CXExpression, symbolTable
 		return false
 	}
 	expression = &prgrm.CXAtomicOps[expr.Index]
-	expression.Operator = fnIdx
+	expression.Callee = fnIdx
 	receiver.Fields = receiver.Fields[:len(receiver.Fields)-1]
 	methodInputs := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(fnIdx).InputsGet(prgrm)
 	methodPointer := len(methodInputs) > 0 && typeSignaturePointer(prgrm, prgrm.CXTypeSignatureFromArrayGet(methodInputs[0]))
@@ -2503,7 +2503,7 @@ func typeSignaturePointer(prgrm *ast.CXProgram, typeSig *ast.CXTypeSignature) bo
 // types of the outputs of the method. It returns false after recording a
 // method without the outputs its call uses.
 func methodCallResultsType(prgrm *ast.CXProgram, expression *ast.CXAtomicOperator, strct *ast.CXStruct, method *ast.CXArgument) bool {
-	methodOutputs := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator).OutputsGet(prgrm)
+	methodOutputs := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee).OutputsGet(prgrm)
 	for i, resultIdx := range expression.OutputsGet(prgrm) {
 		resultTypeSig := prgrm.CXTypeSignatureFromArrayGet(resultIdx)
 		if resultTypeSig.Type != ast.TypeCXArgumentDeprecate || !strings.HasPrefix(prgrm.CXProgramNameText(resultTypeSig.Name), opcodetable.MethodResultPrefix) {
@@ -2589,17 +2589,17 @@ func TemporaryVariableComplete(prgrm *ast.CXProgram, expr *ast.CXExpression) {
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	expressionOperatorInputs := expressionOperator.InputsGet(prgrm)
 	expressionOperatorOutputs := expressionOperator.OutputsGet(prgrm)
 
 	opIdentFn := ast.NativeFunctionOf(prgrm, opcodetable.OpIdentity)
 	opIdent := false
-	if expressionOperator != nil && expressionOperator.AtomicOPCode == opIdentFn.AtomicOPCode && len(expressionOperatorInputs) == len(opIdentFn.Inputs) && len(expressionOperatorOutputs) == len(opIdentFn.Outputs) {
+	if expressionOperator != nil && expressionOperator.Opcode == opIdentFn.Opcode && len(expressionOperatorInputs) == len(opIdentFn.Inputs) && len(expressionOperatorOutputs) == len(opIdentFn.Outputs) {
 		opIdent = true
 	}
 
-	if expressionOperator != nil && (opIdent || ast.OpcodeOperatorArithmetic(expressionOperator.AtomicOPCode)) && len(expression.OutputsGet(prgrm)) > 0 && len(expression.InputsGet(prgrm)) > 0 {
+	if expressionOperator != nil && (opIdent || ast.OpcodeOperatorArithmetic(expressionOperator.Opcode)) && len(expression.OutputsGet(prgrm)) > 0 && len(expression.InputsGet(prgrm)) > 0 {
 		// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 		// Now an arena getter, site S0929.
 		outputTypeSig := prgrm.CXTypeSignatureFromArrayGet(expression.OutputsGet(prgrm)[0])
@@ -3538,11 +3538,11 @@ func checkSliceBuiltinTypes(prgrm *ast.CXProgram, exprs []ast.CXExpression, curr
 		CompileErrorStatementAdd(prgrm, err.Error())
 		return
 	}
-	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expressionOperator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 	if expressionOperator == nil || !expressionOperator.BuiltIn() {
 		return
 	}
-	opcode := expressionOperator.AtomicOPCode
+	opcode := expressionOperator.Opcode
 	var elementInput int
 	switch opcode {
 	case opcodetable.OpAppend:
@@ -3616,8 +3616,8 @@ func declarationSpecifiersSlice(dimensions int) []int {
 // incDecOperandMissing reports whether exprAtomicOp is an i++ or i-- that has
 // no 1 yet, which PostfixExpressionIncDec leaves out.
 func incDecOperandMissing(prgrm *ast.CXProgram, exprAtomicOp *ast.CXAtomicOperator) bool {
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(exprAtomicOp.Operator)
-	if operator == nil || (operator.AtomicOPCode != opcodetable.OpAdd && operator.AtomicOPCode != opcodetable.OpSub) {
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(exprAtomicOp.Callee)
+	if operator == nil || (operator.Opcode != opcodetable.OpAdd && operator.Opcode != opcodetable.OpSub) {
 		return false
 	}
 	inputs, outputs := exprAtomicOp.InputsGet(prgrm), exprAtomicOp.OutputsGet(prgrm)
@@ -3663,8 +3663,8 @@ func incDecOperandAdd(prgrm *ast.CXProgram, exprAtomicOp *ast.CXAtomicOperator) 
 // the line of the operator, not at the end of the function (skycoin/cx#450).
 func checkOperatorSameType(prgrm *ast.CXProgram, exprs []ast.CXExpression, currIndex int) {
 	expression := &prgrm.CXAtomicOps[exprs[currIndex].Index]
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
-	if operator == nil || !ast.OpcodeOperator(operator.AtomicOPCode) || len(expression.OutputsGet(prgrm)) == 0 || expressionOperandInvalid(prgrm, expression) {
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
+	if operator == nil || !ast.OpcodeOperator(operator.Opcode) || len(expression.OutputsGet(prgrm)) == 0 || expressionOperandInvalid(prgrm, expression) {
 		return
 	}
 	if err := checkSameNativeType(prgrm, &exprs[currIndex]); err != nil {
@@ -4033,7 +4033,7 @@ func typeSignatureInvalid(prgrm *ast.CXProgram, typeSig *ast.CXTypeSignature) bo
 // expressionOperandInvalid reports whether an input or output of expression
 // is a types.INVALID placeholder, or its operator stands for a missing function.
 func expressionOperandInvalid(prgrm *ast.CXProgram, expression *ast.CXAtomicOperator) bool {
-	if functionInvalid(prgrm, prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)) {
+	if functionInvalid(prgrm, prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)) {
 		return true
 	}
 	for _, typeSigIdx := range expression.InputsGet(prgrm) {
@@ -4295,8 +4295,8 @@ func symbolFieldCompound(sig *ast.CXTypeSignature, field *ast.CXArgument) bool {
 // becomes a stand in typed types.INVALID, so its uses report nothing more.
 func outputlessCallInvalidate(prgrm *ast.CXProgram, expression *ast.CXAtomicOperator, operator *ast.CXFunction, file ast.SourceFileGid, line int) *ast.CXFunction {
 	prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeFunctionResultMissing, file, line, ast.CompileErrorOperands{int64(operator.Name)})
-	expression.Operator = invalidFunctionIndex(prgrm, expression.Package, operator.Name)
-	return prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+	expression.Callee = invalidFunctionIndex(prgrm, expression.Package, operator.Name)
+	return prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 }
 
 // outputlessValueCheck reports the value exprs when it ends in a call of a
@@ -4321,7 +4321,7 @@ func valueCheck(prgrm *ast.CXProgram, exprs []ast.CXExpression, single bool) {
 			continue
 		}
 		expression := &prgrm.CXAtomicOps[exprs[i].Index]
-		operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Operator)
+		operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(expression.Callee)
 		if operator == nil || exprs[i].TypeMethodCall() || len(expression.OutputsGet(prgrm)) > 0 {
 			return
 		}
@@ -4346,7 +4346,7 @@ func valueCheck(prgrm *ast.CXProgram, exprs []ast.CXExpression, single bool) {
 			}
 		}
 		prgrm.CXProgramCompileErrorAddLine(ast.CompileErrorCodeMultipleValueSingle, file, line, ast.CompileErrorOperands{int64(operator.Name), prgrm.CXProgramCompileErrorText(strings.Join(list, ", "))})
-		expression.Operator = invalidFunctionIndex(prgrm, expression.Package, operator.Name)
+		expression.Callee = invalidFunctionIndex(prgrm, expression.Package, operator.Name)
 		return
 	}
 }

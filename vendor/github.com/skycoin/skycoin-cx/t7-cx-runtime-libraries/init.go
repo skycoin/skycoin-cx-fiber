@@ -63,10 +63,13 @@ func ProgramMake() *ast.CXProgram {
 		Data: ast.DataSegmentStruct{
 			StartsAt: opcodetable.StackSize,
 		},
+		// The heap starts at the end of the data, which is empty until
+		// PrimaryWrite adds to it.
 		Heap: ast.HeapSegmentStruct{
-			Size:    minHeapSize,
-			Max:     opcodetable.MaxHeapSize,
-			Pointer: opcodetable.NullHeapAddressOffset, // We can start adding objects to the heap after the NULL (nil) bytes.
+			StartsAt: opcodetable.StackSize,
+			Size:     minHeapSize,
+			Max:      opcodetable.MaxHeapSize,
+			Pointer:  opcodetable.NullHeapAddressOffset, // We can start adding objects to the heap after the NULL (nil) bytes.
 		},
 		Version:   opcodetable.LanguageVersionCurrent,
 		CxIrState: state,

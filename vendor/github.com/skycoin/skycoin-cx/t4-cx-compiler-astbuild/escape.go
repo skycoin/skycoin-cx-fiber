@@ -80,7 +80,7 @@ func escapeAnalyze(prgrm *ast.CXProgram, params []escapeParam, results []*ast.CX
 		if op == nil {
 			continue
 		}
-		if operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Operator); operator != nil {
+		if operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Callee); operator != nil {
 			state.escapeLoopAdd(i, op, operator)
 			continue
 		}
@@ -156,7 +156,7 @@ func (state *escapeState) escapeExpression(expr *ast.CXExpression) {
 	if op == nil {
 		return
 	}
-	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Operator)
+	operator := prgrm.CxIrState.CxIrStateFunctionGetOrNil(op.Callee)
 	inputs := op.InputsGet(prgrm)
 	outputs := op.OutputsGet(prgrm)
 	switch {
@@ -169,11 +169,11 @@ func (state *escapeState) escapeExpression(expr *ast.CXExpression) {
 			state.escapeCallArgument(operator, i, state.escapeSources(inputIdx), outputs)
 		}
 		state.escapeStoreUnknown(outputs)
-	case operator.AtomicOPCode == opcodetable.OpIdentity:
+	case operator.Opcode == opcodetable.OpIdentity:
 		if len(inputs) == 1 && len(outputs) == 1 {
 			state.escapeStore(outputs[0], state.escapeSources(inputs[0]))
 		}
-	case escapeOpcodeStores(operator.AtomicOPCode):
+	case escapeOpcodeStores(operator.Opcode):
 		for _, inputIdx := range inputs {
 			state.escapeAdd(state.escapeSources(inputIdx))
 		}
@@ -626,12 +626,12 @@ func (state *escapeState) escapeLoopAdd(i int, op *ast.CXAtomicOperator, operato
 	if !operator.BuiltIn() {
 		return
 	}
-	switch operator.AtomicOPCode {
+	switch operator.Opcode {
 	case opcodetable.OpJmp, opcodetable.OpGoto, opcodetable.OpBreak, opcodetable.OpContinue:
 	default:
 		return
 	}
-	for _, lines := range []int{op.ThenLines, op.ElseLines} {
+	for _, lines := range []int{op.ThenDelta, op.ElseDelta} {
 		if target := i + lines + 1; target <= i {
 			state.escapeStateLoops = append(state.escapeStateLoops, [2]int{target, i})
 		}

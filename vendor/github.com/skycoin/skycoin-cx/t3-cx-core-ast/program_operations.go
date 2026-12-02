@@ -16,7 +16,7 @@ func (prgrm *CXProgram) CXProgramOperationRefused() int {
 		if fn == nil {
 			continue
 		}
-		code := fn.AtomicOPCode
+		code := fn.Opcode
 		if code == 0 || opcodetable.OpcodeLibraryOf(code) == 0 || prgrm.ProgramOperationsEnabled.OpcodeSetContains(code) {
 			continue
 		}

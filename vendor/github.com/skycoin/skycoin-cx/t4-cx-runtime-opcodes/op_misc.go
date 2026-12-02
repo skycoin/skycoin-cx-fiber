@@ -75,7 +75,7 @@ func OpIdentity(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValu
 
 func OpGoto(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
 	call := prgrm.CurrentCallGet()
-	expr := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Operator).Expressions[call.Line]
+	expr := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Function).Expressions[call.ExpressionIndex]
 
 	// OBJMODEL: state.CXAtomicOperatorMng.CXAtomicOperatorGet(gid), phase 5 #342.
 	// Now an arena getter, site S1304.
@@ -85,7 +85,7 @@ func OpGoto(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
 		return
 	}
 
-	call.Line = call.Line + cxAtomicOp.ThenLines
+	call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 }
 
 func OpJmp(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
@@ -101,9 +101,9 @@ func OpJmp(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
 	}
 
 	if inputs[0].BoolGet(prgrm) {
-		call.Line = call.Line + cxAtomicOp.ThenLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 	} else {
-		call.Line = call.Line + cxAtomicOp.ElseLines
+		call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ElseDelta
 	}
 }
 
@@ -120,15 +120,15 @@ func OpAbsJmp(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue)
 	}
 
 	if inputs[0].BoolGet(prgrm) {
-		call.Line = cxAtomicOp.ThenLines
+		call.ExpressionIndex = cxAtomicOp.ThenDelta
 	} else {
-		call.Line = cxAtomicOp.ElseLines
+		call.ExpressionIndex = cxAtomicOp.ElseDelta
 	}
 }
 
 func OpBreak(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
 	call := prgrm.CurrentCallGet()
-	expr := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Operator).Expressions[call.Line]
+	expr := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Function).Expressions[call.ExpressionIndex]
 
 	// OBJMODEL: state.CXAtomicOperatorMng.CXAtomicOperatorGet(gid), phase 5 #342.
 	// Now an arena getter, site S1307.
@@ -138,12 +138,12 @@ func OpBreak(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) 
 		return
 	}
 
-	call.Line = call.Line + cxAtomicOp.ThenLines
+	call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 }
 
 func OpContinue(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
 	call := prgrm.CurrentCallGet()
-	expr := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Operator).Expressions[call.Line]
+	expr := prgrm.CxIrState.CXFunctionMng.CXFunctionGet(call.Function).Expressions[call.ExpressionIndex]
 
 	// OBJMODEL: state.CXAtomicOperatorMng.CXAtomicOperatorGet(gid), phase 5 #342.
 	// Now an arena getter, site S1308.
@@ -153,7 +153,7 @@ func OpContinue(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValu
 		return
 	}
 
-	call.Line = call.Line + cxAtomicOp.ThenLines
+	call.ExpressionIndex = call.ExpressionIndex + cxAtomicOp.ThenDelta
 }
 
 func OpNop(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
