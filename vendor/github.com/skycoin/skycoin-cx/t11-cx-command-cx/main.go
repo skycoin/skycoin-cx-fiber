@@ -39,6 +39,9 @@ func Run(args []string) {
 	if len(args) > 0 && args[0] == shellCommand {
 		os.Exit(shellRun(args[1:]))
 	}
+	if len(args) > 0 && args[0] == recordCommand {
+		os.Exit(recordRun(args[1:]))
+	}
 	options, cxArgs, sourceCode, fileNames, start := runStart(args)
 	if !start {
 		return
@@ -257,6 +260,7 @@ func runStart(args []string) (options cxCmdFlags, cxArgs []string, sourceCode []
 	libraries.PackagesRegister(astbuild.AST)
 	astbuild.AST.ProgramSourcePath = sourceDirectory
 	astbuild.AST.ProgramDebugGoStack = options.debugGoStack
+	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetExecutor = options.executor
 	// Init 9: built-in opcode and operator tables
 
 	enabled, operations, problem := librariesEnabledParse(options.enable)

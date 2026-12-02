@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/skycoin/skycoin v0.28.9-0.20261130032753-b1d88e4d3789
-	github.com/skycoin/skycoin-cx v0.9.0-alpha1.0.20261202024431-93029d89f4fc
+	github.com/skycoin/skycoin-cx v0.9.0-alpha1.0.20261202055511-8cd7e83d60af
 )
 
 require (
@@ -13,7 +13,7 @@ require (
 	github.com/0magnet/bottle v0.0.1-0.20261128194400-933074d2002b // indirect
 	github.com/0magnet/sh/v3 v3.13.2-0.20261024150911-145e01c63128 // indirect
 	github.com/0magnet/u-root v0.16.1-0.20261003214924-44e47b732754 // indirect
-	github.com/0magnet/websh v0.0.1-0.20261202015619-924aae13775d // indirect
+	github.com/0magnet/websh v0.0.1-0.20261202024119-f8fc17fd0d93 // indirect
 	github.com/benhoyt/goawk v1.32.0 // indirect
 	github.com/blang/semver v3.5.1+incompatible // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect

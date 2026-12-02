@@ -6,7 +6,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
@@ -153,21 +152,34 @@ func chainSpecLoad(options chainOptions) (chain.Spec, string) {
 	return spec, ""
 }
 
-// chainCompile compiles the sources into astbuild.AST with the memory sizes
-// of the spec already set, as cx chain does: each file under its base name,
-// the default libraries, the batch output mode and the live net mode.
-func chainCompile(sources []string) int {
-	if len(sources) == 0 {
-		return chainFail("the source files of the program are missing")
+// chainSourcesRead reads the source files at paths in the order cx chain
+// compiles them and returns their names and texts, see
+// chain.SourcesCanonical.
+func chainSourcesRead(paths []string) ([]string, []string, error) {
+	canonical, err := chain.SourcesCanonical(paths)
+	if err != nil {
+		return nil, nil, err
 	}
-	fileNames := make([]string, len(sources))
-	texts := make([]string, len(sources))
-	for index, path := range sources {
-		source, err := os.ReadFile(path) //nolint:gosec // the operator names the sources
+	names := make([]string, len(canonical))
+	texts := make([]string, len(canonical))
+	for index, source := range canonical {
+		text, err := os.ReadFile(source.SourcePath) //nolint:gosec // the operator names the sources
 		if err != nil {
-			return chainFail(err.Error())
+			return nil, nil, err
 		}
-		fileNames[index], texts[index] = filepath.Base(path), string(source)
+		names[index], texts[index] = source.SourceName, string(text)
+	}
+	return names, texts, nil
+}
+
+// chainCompile compiles the sources into astbuild.AST with the memory sizes
+// of the spec already set, as cx chain does: each file under its name of
+// chain.SourcesCanonical, the default libraries, the batch output mode and
+// the live net mode.
+func chainCompile(sources []string) int {
+	fileNames, texts, err := chainSourcesRead(sources)
+	if err != nil {
+		return chainFail(err.Error())
 	}
 	core.ExecutorMemoryLimitsClamp()
 	compileropcodes.LibraryCompilerSet(embedding.Compiler{})

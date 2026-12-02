@@ -2,7 +2,7 @@ package ast
 
 import (
 	"github.com/skycoin/skycoin-cx/t0-cx-library-filetable"
-
+	hostcommand "github.com/skycoin/skycoin-cx/t0-cx-runtime-hostcommand"
 	sandbox "github.com/skycoin/skycoin-cx/t1-cx-runtime-sandbox"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
 )
@@ -25,86 +25,25 @@ func ProgramFileSystemPathRead(prgrm *CXProgram, value *CXValue, pool *stringpoo
 	return sandbox.PathMove(cleaned, pool.StringPoolBytes(gid)), gid, nil
 }
 
+// ProgramHostProviderOf returns the provider the host opcodes of prgrm run
+// their commands on: ProgramHostProvider when the host set one, otherwise
+// the file system provider over ProgramFileSystem as it is now.
+func (prgrm *CXProgram) ProgramHostProviderOf() hostcommand.Provider {
+	if prgrm.ProgramHostProvider != nil {
+		return prgrm.ProgramHostProvider
+	}
+	prgrm.programFileProvider.FileSystemProviderFileSystem = prgrm.ProgramFileSystem
+	return &prgrm.programFileProvider
+}
+
 // ProgramSandboxFileOpen opens the program path in value for reading inside
-// the program's sandbox root, cleaning the path into pool.
+// the program's sandbox root, cleaning the path into pool. Only the texture
+// and sound loads of the graphics library use it, outside the host command
+// layer until T55k (docs/Sandbox.md).
 func ProgramSandboxFileOpen(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) (filetable.File, *sandbox.FileError) {
 	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
 	if fileError != nil {
 		return nil, fileError
 	}
 	return sandbox.FileOpen(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxFileCreate creates the program path in value inside the
-// program's sandbox root, cleaning the path into pool.
-func ProgramSandboxFileCreate(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) (filetable.File, *sandbox.FileError) {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return nil, fileError
-	}
-	return sandbox.FileCreate(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxFileRead reads the whole program path in value inside the
-// program's sandbox root, cleaning the path into pool.
-func ProgramSandboxFileRead(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) ([]byte, *sandbox.FileError) {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return nil, fileError
-	}
-	return sandbox.FileRead(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxFileOpenReadWrite opens the program path in value for
-// reading and writing inside the program's sandbox root, creating it when
-// it does not exist, cleaning the path into pool.
-func ProgramSandboxFileOpenReadWrite(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) (filetable.File, *sandbox.FileError) {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return nil, fileError
-	}
-	return sandbox.FileOpenReadWrite(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxFileRemove removes the program path in value inside the
-// program's sandbox root, cleaning the path into pool.
-func ProgramSandboxFileRemove(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) *sandbox.FileError {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return fileError
-	}
-	return sandbox.FileRemove(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxDirectoryCreate creates the directory at the program path in
-// value and the missing directories above it inside the program's sandbox
-// root, cleaning the path into pool.
-func ProgramSandboxDirectoryCreate(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) *sandbox.FileError {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return fileError
-	}
-	return sandbox.DirectoryCreate(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxDirectoryRemove removes the program path in value and
-// everything below it inside the program's sandbox root, cleaning the path
-// into pool.
-func ProgramSandboxDirectoryRemove(prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) *sandbox.FileError {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return fileError
-	}
-	return sandbox.DirectoryRemove(prgrm.ProgramFileSystem, programPath)
-}
-
-// ProgramSandboxDirectoryList appends the entry names of the directory at the
-// program path in value inside the program's sandbox root to dst, as
-// sandbox.DirectoryList writes them, cleaning the path into pool.
-func ProgramSandboxDirectoryList(dst []byte, prgrm *CXProgram, value *CXValue, pool *stringpool.StringPool) ([]byte, *sandbox.FileError) {
-	programPath, _, fileError := ProgramFileSystemPathRead(prgrm, value, pool)
-	if fileError != nil {
-		return dst, fileError
-	}
-	return sandbox.DirectoryList(dst, prgrm.ProgramFileSystem, programPath)
 }

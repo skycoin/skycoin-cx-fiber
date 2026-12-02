@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,5 +161,71 @@ func TestChainCompileSameAsCx(t *testing.T) {
 		if !bytes.Equal(step.StepState, want) {
 			t.Errorf("%s: the genesis state of cx-fiber differs from that of cx chain genesis", name)
 		}
+	}
+}
+
+// TestChainPackagesSameAsCx compiles the bank example, three packages in
+// directories of their own, from testdata and from a copy, with the files
+// in other orders. The genesis state is the one cx chain genesis writes for
+// the directory, and the program hash is the same both times.
+func TestChainPackagesSameAsCx(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds cx")
+	}
+	directory := t.TempDir()
+	specPath := filepath.Join(directory, "spec.txt")
+	if err := os.WriteFile(specPath, chain.SpecWrite(chainSpecDefault()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bank := filepath.Join(chainTestExamples, "bank")
+	statePath := filepath.Join(directory, "bank.cxstate")
+	chainTestCxRun(t, "chain", "genesis", "--spec", specPath, "-o", statePath, bank)
+	want, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orders := [][]string{{"token/token.cx", "main.cx", "ledger/ledger.cx"}, {"ledger/ledger.cx", "main.cx", "token/token.cx"}}
+	var hashes [][sha256.Size]byte
+	for index, root := range []string{bank, filepath.Join(directory, "copy", "bank")} {
+		var paths []string
+		for _, file := range orders[index] {
+			path := filepath.Join(root, filepath.FromSlash(file))
+			if root != bank {
+				source, err := os.ReadFile(filepath.Join(bank, filepath.FromSlash(file)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, source, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			paths = append(paths, path)
+		}
+		hash, err := chainProgramHash(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes = append(hashes, hash)
+		spec := chainSpecDefault()
+		chain.SpecMemoryApply(spec)
+		astbuild.TemporaryVariableCounter = 0
+		if code := chainCompile(paths); code != 0 {
+			t.Fatalf("compile of %v exits with %d", paths, code)
+		}
+		var step chain.Step
+		var problem *chain.Refusal
+		chainTestStdoutQuiet(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
+		if problem != nil {
+			t.Fatal(problem.RefusalMessage)
+		}
+		if !bytes.Equal(step.StepState, want) {
+			t.Errorf("%s: the genesis state of cx-fiber differs from that of cx chain genesis", root)
+		}
+	}
+	if hashes[0] != hashes[1] {
+		t.Error("the same tree at another path in another order gives another program hash")
 	}
 }

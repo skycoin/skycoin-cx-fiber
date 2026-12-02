@@ -48,10 +48,14 @@ genesis entry unless the spec text is byte for byte its own, the program hash
 is the hash of its source files, and its own genesis run reaches the same
 compiled program hash, state hash and steps.
 
-The program hash is the sha256 of the sha256 of the base name and of the
-content of each source file in order. The compiled program stores the file
-names, so a node compiles each file under its base name, and nodes given
-other paths to the same files compile the same program.
+The program hash is the sha256 of the sha256 of the name and of the content
+of each source file. A file is named by its path below the directory that
+holds all of them, such as `ledger/ledger.cx` for a program of several
+packages, and the files are taken in the order of that name, as cx chain
+does (chain.SourcesCanonical of skycoin-cx). The files of one directory keep
+their base names. The compiled program stores the names, so nodes given the
+same tree at other paths, or its files in another order, compile the same
+program.
 The chain holds the hash, and the operator gives each node the source files,
 as with the spec. Sources of several KB would fill many data outputs, and a
 program can be served beside the chain later without changing the hash.

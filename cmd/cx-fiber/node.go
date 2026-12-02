@@ -214,17 +214,15 @@ func chainNodeRun(options chainOptions) int {
 }
 
 // chainProgramHash reads the source files at paths and returns their program
-// hash, which names each file by its base name as chainCompile does.
+// hash, which names and orders the files as chainCompile does.
 func chainProgramHash(paths []string) ([sha256.Size]byte, error) {
-	var names []string
-	var sources [][]byte
-	for _, path := range paths {
-		source, err := os.ReadFile(path) //nolint:gosec // the operator names the sources
-		if err != nil {
-			return [sha256.Size]byte{}, err
-		}
-		names = append(names, filepath.Base(path))
-		sources = append(sources, source)
+	names, texts, err := chainSourcesRead(paths)
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	sources := make([][]byte, len(texts))
+	for index, text := range texts {
+		sources[index] = []byte(text)
 	}
 	return fiberchain.ProgramHash(names, sources), nil
 }

@@ -8,8 +8,8 @@ github.com/0magnet/sh/v3 v3.13.2-0.20261024150911-145e01c63128 h1:ABhMGezW+gg1dk
 github.com/0magnet/sh/v3 v3.13.2-0.20261024150911-145e01c63128/go.mod h1:lkiwBghlcHik7Hli9029uD/KoJSNyBOUCCYd02IQHi4=
 github.com/0magnet/u-root v0.16.1-0.20261003214924-44e47b732754 h1:wK2MncQOnEea7yqiOHvv3oD89sc+YC1dAw4zw1o48mQ=
 github.com/0magnet/u-root v0.16.1-0.20261003214924-44e47b732754/go.mod h1:9N1kqBjNdAUT/pfrWKyty4zS5ZQgG1OvsTmhdcpAWB0=
-github.com/0magnet/websh v0.0.1-0.20261202015619-924aae13775d h1:BEO3J12OQqUfiVz5eDbsJ3JC/Z3sQLips04ZOP/ihbA=
-github.com/0magnet/websh v0.0.1-0.20261202015619-924aae13775d/go.mod h1:KoekIkof4YEX1srnajfgcL9COHzFWrwZTeBferQJChM=
+github.com/0magnet/websh v0.0.1-0.20261202024119-f8fc17fd0d93 h1:QAIzM986R1nQ1goE9Ep9eQ0k9snjFP9GliLlE0eC7Zw=
+github.com/0magnet/websh v0.0.1-0.20261202024119-f8fc17fd0d93/go.mod h1:KoekIkof4YEX1srnajfgcL9COHzFWrwZTeBferQJChM=
 github.com/0magnet/xterm-go v0.0.1-0.20261123110635-ef9c274ca8f7 h1:Sj7vKvk4Vi/z1aIhwL9R/g78pdHtMBusRYxt3fvF0mc=
 github.com/0magnet/xterm-go v0.0.1-0.20261123110635-ef9c274ca8f7/go.mod h1:W6c6ofSTsxXuQEr1rSZ3qmfOj5a3LGB3uLQBL0/TiKc=
 github.com/benhoyt/goawk v1.32.0 h1:CK/mnBxGsNqX8hdghPIctl2aGIcwfnhT6sv+9M/bY7w=
@@ -64,8 +64,8 @@ github.com/skycoin/gltext v0.0.0-20200425002731-afdd8ff94e14 h1:A3h5e2AIp7vQTrJG
 github.com/skycoin/gltext v0.0.0-20200425002731-afdd8ff94e14/go.mod h1:Zy/QpZ0lNGam8oqDXU0wMeNe6yZbTnMueJrz8CeAzt8=
 github.com/skycoin/skycoin v0.28.9-0.20261130032753-b1d88e4d3789 h1:j5z3YmuaU0LgAWOTrYOFqXeOFfONzFQqFfrPoqf2N68=
 github.com/skycoin/skycoin v0.28.9-0.20261130032753-b1d88e4d3789/go.mod h1:IwdsuTlJMi73J55v3kO450zqJd8R22moxhyoinjkeV8=
-github.com/skycoin/skycoin-cx v0.9.0-alpha1.0.20261202024431-93029d89f4fc h1:0nCs8crn81sLmQ5QYWxc76ekfEncOL/8mfdZl+yvLQk=
-github.com/skycoin/skycoin-cx v0.9.0-alpha1.0.20261202024431-93029d89f4fc/go.mod h1:EOTVTC3sHtWIUtjXS0hVNxqWemzD8urK0TarjDfjhHI=
+github.com/skycoin/skycoin-cx v0.9.0-alpha1.0.20261202055511-8cd7e83d60af h1:6EDdfnakXAIdD+6yHLH5JLVK9owvpVLQyl5QFU2OOx8=
+github.com/skycoin/skycoin-cx v0.9.0-alpha1.0.20261202055511-8cd7e83d60af/go.mod h1:1wHi/ym48BJiashbEphy1ZQwUQn71ddTTsZsltNRaFM=
 github.com/stretchr/objx v0.5.3 h1:jmXUvGomnU1o3W/V5h2VEradbpJDwGrzugQQvL0POH4=
 github.com/stretchr/objx v0.5.3/go.mod h1:rDQraq+vQZU7Fde9LOZLr8Tax6zZvy4kuNKF+QYS+U0=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
