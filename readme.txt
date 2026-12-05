@@ -56,23 +56,24 @@ runs go vet, the cgo check and the tests, that is
 Expected, with "no cgo" from the cgo check:
 
   ok  	github.com/skycoin/skycoin-cx-fiber/cmd/cx-fiber	32s
-  ok  	github.com/skycoin/skycoin-cx-fiber/fiberchain	0.02s
+  ?   	github.com/skycoin/skycoin-cx-fiber/fiberchain	[no test files]
 
 What they check:
 
-  TestChainCompileSameAsCx    the genesis state cx-fiber compiles for each
-                              example is byte for byte the one of
-                              cx chain genesis
-  TestChainFiberLedger*       calls, refused calls, faults, step limits and
-                              tampered receipts on in-process ledgers
-  TestChainFiberNodes*        a publisher and a peer as processes: the
-                              examples, refused calls with peer restarts,
-                              and a tampering publisher whose block the peer
-                              refuses. Each final hash equals what
-                              cx chain publish reaches with the same calls.
-                              Linux only, and skipped with -short.
-  TestChainSourceBaseNames    the directory of a source file changes neither
-                              the state nor the program hash
+  TestIntegrationChainCompileSameAsCx
+      the genesis state cx-fiber compiles for each example is byte for byte
+      the one of cx chain genesis
+  TestIntegrationChainFiberLedger*
+      calls of every size, damaged calls, refused calls, faults, step limits,
+      damaged records and tampered receipts on in-process ledgers
+  TestIntegrationChainFiberNodes*
+      a publisher and a peer as processes: the examples, refused calls with
+      peer restarts, and a tampering publisher whose block the peer refuses.
+      Each final hash equals what cx chain publish reaches with the same
+      calls. Linux only, and skipped with -short.
+  TestIntegrationChainSourceBaseNames
+      the directory of a source file changes neither the state nor the
+      program hash
 
 
 3. Two node proof

@@ -196,6 +196,9 @@ func (fiber *chainTestFiber) chainTestFiberSplit(t *testing.T, count int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := split.Verify(); err != nil || len(split.Out) != count+1 {
+		t.Fatalf("the split has %d outputs, want %d, and does not verify: %v", len(split.Out), count+1, err)
+	}
 	block := fiber.chainTestFiberPublish(t, coin.Transactions{split})
 	if len(block.Body.Transactions) != 1 {
 		t.Fatalf("a block without calls has %d transactions, want 1", len(block.Body.Transactions))
@@ -256,18 +259,18 @@ func (fiber *chainTestFiber) chainTestFiberResults(t *testing.T, block coin.Sign
 		t.Fatalf("the block has %d calls, want %d", len(checked.LedgerBlockCalls), len(codes))
 	}
 	for index, call := range checked.LedgerBlockCalls {
-		if call.LedgerCallResult.CallResultRefusalCode != codes[index] {
-			t.Errorf("call %q: refusal code %d (%s), want %d", call.LedgerCallText, call.LedgerCallResult.CallResultRefusalCode, call.LedgerCallMessage, codes[index])
+		if call.LedgerCallResult.CallResultRefusalCode != codes[index] { //nolint:gosec // the length of codes is checked above
+			t.Errorf("call %q: refusal code %d (%s), want %d", call.LedgerCallText, call.LedgerCallResult.CallResultRefusalCode, call.LedgerCallMessage, codes[index]) //nolint:gosec // the length of codes is checked above
 		}
 	}
 	return checked
 }
 
-// TestChainFiberLedgerCalls runs calls of the counter in one block, two
+// TestIntegrationChainFiberLedgerCalls runs calls of the counter in one block, two
 // of them refused, on the ledgers of a publisher and a peer. The block ends
 // with the receipt, both reach the hash of the accepted calls alone, and the
 // calls run in block order.
-func TestChainFiberLedgerCalls(t *testing.T) {
+func TestIntegrationChainFiberLedgerCalls(t *testing.T) {
 	fiber := chainTestFiberStart(t, chainSpecDefault(), "counter.cx")
 	texts := []string{"bc.addCounter 10", "bc.missing", "bc.incCounter", "bc.addCounter x", "bc.addCounter 5"}
 	fiber.chainTestFiberSplit(t, len(texts))
@@ -289,10 +292,10 @@ func TestChainFiberLedgerCalls(t *testing.T) {
 	}
 }
 
-// TestChainFiberLedgerFaults includes a call that faults and one that
+// TestIntegrationChainFiberLedgerFaults includes a call that faults and one that
 // reaches step_limit. Both stay in the block with their refusal code, and
 // the state is that of the other calls.
-func TestChainFiberLedgerFaults(t *testing.T) {
+func TestIntegrationChainFiberLedgerFaults(t *testing.T) {
 	spec := chainSpecDefault()
 	spec.SpecStepLimit = 100_000
 	fiber := chainTestFiberStart(t, spec, "fault.cx")
@@ -307,11 +310,11 @@ func TestChainFiberLedgerFaults(t *testing.T) {
 	}
 }
 
-// TestChainFiberLedgerRefused refuses a block whose receipt has a wrong
+// TestIntegrationChainFiberLedgerRefused refuses a block whose receipt has a wrong
 // state hash or is missing, a plain spend of the receipt output, a genesis
 // entry with another spec and a call before the genesis entry. A receipt
 // that is not last passes.
-func TestChainFiberLedgerRefused(t *testing.T) {
+func TestIntegrationChainFiberLedgerRefused(t *testing.T) {
 	fiber := chainTestFiberStart(t, chainSpecDefault(), "counter.cx")
 	fiber.chainTestFiberSplit(t, 2)
 	head := fiber.chainTestFiberHead()
@@ -698,9 +701,9 @@ func chainTestNodesSkip(t *testing.T) {
 	}
 }
 
-// TestChainFiberNodesExamples runs counter, contract, slices and genetic on a
+// TestIntegrationChainFiberNodesExamples runs counter, contract, slices and genetic on a
 // publisher and a peer process. The calls of each example go in at once.
-func TestChainFiberNodesExamples(t *testing.T) {
+func TestIntegrationChainFiberNodesExamples(t *testing.T) {
 	chainTestNodesSkip(t)
 	spec := chainSpecDefault()
 	for _, name := range []string{"counter.cx", "contract.cx", "slices.cx", "genetic.cx"} {
@@ -718,11 +721,11 @@ func TestChainFiberNodesExamples(t *testing.T) {
 	}
 }
 
-// TestChainFiberNodesRefused sends calls that fault, reach step_limit or name
+// TestIntegrationChainFiberNodesRefused sends calls that fault, reach step_limit or name
 // no function. Each is in a block, burns coin hours and leaves the state
 // unchanged on both nodes. The peer then restarts on its database, and
 // again on an empty one, and reaches the same hash.
-func TestChainFiberNodesRefused(t *testing.T) {
+func TestIntegrationChainFiberNodesRefused(t *testing.T) {
 	chainTestNodesSkip(t)
 	spec := chainSpecDefault()
 	spec.SpecStepLimit = 100_000
@@ -754,9 +757,9 @@ func TestChainFiberNodesRefused(t *testing.T) {
 	chainTestNodesCheck(t, nodes, "fault.cx", sequence)
 }
 
-// TestChainFiberNodesTampered runs a publisher that writes a wrong state hash
+// TestIntegrationChainFiberNodesTampered runs a publisher that writes a wrong state hash
 // into the receipt. The peer refuses that block and stays at the one before.
-func TestChainFiberNodesTampered(t *testing.T) {
+func TestIntegrationChainFiberNodesTampered(t *testing.T) {
 	chainTestNodesSkip(t)
 	nodes := chainTestNodesStart(t, chainSpecDefault(), "counter.cx", true)
 	before := chainTestNodesSynced(t, nodes.chainTestNodesPublisher, nodes.chainTestNodesPeer, 1)
@@ -805,10 +808,10 @@ func chainTestPublishReference(t *testing.T, nodes *chainTestNodes, name string,
 	return fields[2]
 }
 
-// TestChainSourceBaseNames gives cx chain genesis and the program hash of a
+// TestIntegrationChainSourceBaseNames gives cx chain genesis and the program hash of a
 // node the same source in two directories and under another base name. The
 // directory changes neither, and the base name changes both (#671).
-func TestChainSourceBaseNames(t *testing.T) {
+func TestIntegrationChainSourceBaseNames(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join(chainTestExamples, "counter.cx"))
 	if err != nil {
 		t.Fatal(err)

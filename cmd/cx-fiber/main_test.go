@@ -138,10 +138,10 @@ func chainTestCxRun(t *testing.T, arguments ...string) {
 	}
 }
 
-// TestChainCompileSameAsCx compiles each chain example as cx-fiber node
+// TestIntegrationChainCompileSameAsCx compiles each chain example as cx-fiber node
 // does and checks that its genesis state is byte for byte the one cx chain
 // genesis writes, so both commands run the same chain.
-func TestChainCompileSameAsCx(t *testing.T) {
+func TestIntegrationChainCompileSameAsCx(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds cx")
 	}
@@ -164,11 +164,11 @@ func TestChainCompileSameAsCx(t *testing.T) {
 	}
 }
 
-// TestChainPackagesSameAsCx compiles the bank example, three packages in
+// TestIntegrationChainPackagesSameAsCx compiles the bank example, three packages in
 // directories of their own, from testdata and from a copy, with the files
 // in other orders. The genesis state is the one cx chain genesis writes for
 // the directory, and the program hash is the same both times.
-func TestChainPackagesSameAsCx(t *testing.T) {
+func TestIntegrationChainPackagesSameAsCx(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds cx")
 	}
