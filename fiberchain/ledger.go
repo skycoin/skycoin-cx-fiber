@@ -11,7 +11,7 @@ import (
 	"github.com/skycoin/skycoin/src/coin"
 	"github.com/skycoin/skycoin/src/util/fee"
 
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // LedgerConfig is what a node needs to check a CX chain on a fiber chain:
@@ -348,7 +348,7 @@ func (ledger *Ledger) ledgerBlockRun(parent *LedgerBlock, head coin.BlockHeader,
 // of next, and records the call. A refused call leaves the state as it was.
 func (ledger *Ledger) ledgerCallRun(next *LedgerBlock, transaction cipher.SHA256, payload []byte) {
 	record := LedgerCall{LedgerCallTransaction: transaction, LedgerCallText: string(payload)}
-	call, problem := chain.CallParse(string(payload))
+	call, problem := chain.CallParse(chain.CallLineText(payload))
 	var step chain.Step
 	if problem == nil {
 		step, problem = chain.StepApply(next.LedgerBlockState, ledger.ledgerConfig.LedgerConfigSpec, call)
@@ -356,7 +356,7 @@ func (ledger *Ledger) ledgerCallRun(next *LedgerBlock, transaction cipher.SHA256
 	record.LedgerCallResult.CallResultStepCount = step.StepStepCount
 	if problem != nil {
 		record.LedgerCallResult.CallResultRefusalCode = problem.RefusalCode
-		record.LedgerCallMessage = problem.RefusalMessage
+		record.LedgerCallMessage = string(problem.RefusalDescriptionText)
 	} else {
 		next.LedgerBlockState = step.StepState
 		next.LedgerBlockStateHash = step.StepHash

@@ -13,7 +13,7 @@ import (
 
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // chainTestExamples is the directory of the chain examples.
@@ -27,14 +27,14 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// chainSpecDefault is the spec cx chain spec prints.
+// chainSpecDefault is the spec cx-chain spec prints.
 func chainSpecDefault() chain.Spec {
 	return chain.Spec{
 		SpecVersion:         chain.SpecVersionCurrent,
 		SpecLanguageVersion: opcodetable.LanguageVersionCurrent,
 		SpecHeapInitial:     opcodetable.HeapSizeInit,
-		SpecHeapMax:         opcodetable.MaxHeapSize,
-		SpecStackSize:       opcodetable.StackSize,
+		SpecHeapMax:         opcodetable.HeapSizeMaxBytes,
+		SpecStackSizeBytes:  opcodetable.StackSizeBytes,
 		SpecStepLimit:       chain.SpecStepLimitDefault,
 	}
 }
@@ -69,7 +69,7 @@ func chainTestGenesis(t *testing.T, spec chain.Spec, name string) chain.Step {
 	var problem *chain.Refusal
 	chainTestStdoutQuiet(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
 	if problem != nil {
-		t.Fatalf("genesis of %s: %s", name, problem.RefusalMessage)
+		t.Fatalf("genesis of %s: %s", name, string(problem.RefusalDescriptionText))
 	}
 	return step
 }
@@ -87,9 +87,9 @@ func chainTestCalls(t *testing.T, name string) []chain.Call {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		call, problem := chain.CallParse(line)
+		call, problem := chain.CallParse(chain.CallLineText(line))
 		if problem != nil {
-			t.Fatal(problem.RefusalMessage)
+			t.Fatal(string(problem.RefusalDescriptionText))
 		}
 		calls = append(calls, call)
 	}
@@ -97,53 +97,53 @@ func chainTestCalls(t *testing.T, name string) []chain.Call {
 }
 
 var (
-	chainTestCxOnce  sync.Once
-	chainTestCxPath  string
-	chainTestCxError error
+	chainTestCxChainOnce  sync.Once
+	chainTestCxChainPath  string
+	chainTestCxChainError error
 )
 
-// chainTestCxBuild builds cx once, from the skycoin-cx of go.mod that the
+// chainTestCxChainBuild builds cx-chain once, from the cx-chain of go.mod that the
 // tool line vendors, for the tests that check cx-fiber against it.
-func chainTestCxBuild(t *testing.T) string {
+func chainTestCxChainBuild(t *testing.T) string {
 	t.Helper()
-	chainTestCxOnce.Do(func() {
+	chainTestCxChainOnce.Do(func() {
 		directory, err := os.MkdirTemp("", "cx-fiber-test")
 		if err != nil {
-			chainTestCxError = err
+			chainTestCxChainError = err
 			return
 		}
-		chainTestCxPath = filepath.Join(directory, "cx")
+		chainTestCxChainPath = filepath.Join(directory, "cx-chain")
 		if runtime.GOOS == "windows" {
-			chainTestCxPath += ".exe"
+			chainTestCxChainPath += ".exe"
 		}
-		output, err := exec.Command("go", "build", "-o", chainTestCxPath, "github.com/skycoin/skycoin-cx").CombinedOutput()
+		output, err := exec.Command("go", "build", "-o", chainTestCxChainPath, "github.com/skycoin/cx-chain").CombinedOutput()
 		if err != nil {
-			chainTestCxError = err
-			chainTestCxPath = string(output)
+			chainTestCxChainError = err
+			chainTestCxChainPath = string(output)
 		}
 	})
-	if chainTestCxError != nil {
-		t.Fatalf("go build cx: %v\n%s", chainTestCxError, chainTestCxPath)
+	if chainTestCxChainError != nil {
+		t.Fatalf("go build cx-chain: %v\n%s", chainTestCxChainError, chainTestCxChainPath)
 	}
-	return chainTestCxPath
+	return chainTestCxChainPath
 }
 
-// chainTestCxRun runs the cx chainTestCxBuild builds with arguments and
+// chainTestCxChainRun runs the cx-chain chainTestCxChainBuild builds with arguments and
 // fails the test when it fails.
-func chainTestCxRun(t *testing.T, arguments ...string) {
+func chainTestCxChainRun(t *testing.T, arguments ...string) {
 	t.Helper()
-	output, err := exec.Command(chainTestCxBuild(t), arguments...).CombinedOutput()
+	output, err := exec.Command(chainTestCxChainBuild(t), arguments...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("cx %s: %v\n%s", strings.Join(arguments, " "), err, output)
+		t.Fatalf("cx-chain %s: %v\n%s", strings.Join(arguments, " "), err, output)
 	}
 }
 
-// TestIntegrationChainCompileSameAsCx compiles each chain example as cx-fiber node
-// does and checks that its genesis state is byte for byte the one cx chain
+// TestIntegrationChainCompileSameAsCxChain compiles each chain example as cx-fiber node
+// does and checks that its genesis state is byte for byte the one cx-chain
 // genesis writes, so both commands run the same chain.
-func TestIntegrationChainCompileSameAsCx(t *testing.T) {
+func TestIntegrationChainCompileSameAsCxChain(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds cx")
+		t.Skip("builds cx-chain")
 	}
 	directory := t.TempDir()
 	specPath := filepath.Join(directory, "spec.txt")
@@ -152,25 +152,25 @@ func TestIntegrationChainCompileSameAsCx(t *testing.T) {
 	}
 	for _, name := range []string{"counter.cx", "contract.cx", "slices.cx", "genetic.cx", "fault.cx"} {
 		statePath := filepath.Join(directory, name+".cxstate")
-		chainTestCxRun(t, "chain", "genesis", "--spec", specPath, "-o", statePath, filepath.Join(chainTestExamples, name))
+		chainTestCxChainRun(t, "genesis", "--spec", specPath, "-o", statePath, filepath.Join(chainTestExamples, name))
 		want, err := os.ReadFile(statePath)
 		if err != nil {
 			t.Fatal(err)
 		}
 		step := chainTestGenesis(t, chainSpecDefault(), name)
 		if !bytes.Equal(step.StepState, want) {
-			t.Errorf("%s: the genesis state of cx-fiber differs from that of cx chain genesis", name)
+			t.Errorf("%s: the genesis state of cx-fiber differs from that of cx-chain genesis", name)
 		}
 	}
 }
 
-// TestIntegrationChainPackagesSameAsCx compiles the bank example, three packages in
+// TestIntegrationChainPackagesSameAsCxChain compiles the bank example, three packages in
 // directories of their own, from testdata and from a copy, with the files
-// in other orders. The genesis state is the one cx chain genesis writes for
+// in other orders. The genesis state is the one cx-chain genesis writes for
 // the directory, and the program hash is the same both times.
-func TestIntegrationChainPackagesSameAsCx(t *testing.T) {
+func TestIntegrationChainPackagesSameAsCxChain(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds cx")
+		t.Skip("builds cx-chain")
 	}
 	directory := t.TempDir()
 	specPath := filepath.Join(directory, "spec.txt")
@@ -179,7 +179,7 @@ func TestIntegrationChainPackagesSameAsCx(t *testing.T) {
 	}
 	bank := filepath.Join(chainTestExamples, "bank")
 	statePath := filepath.Join(directory, "bank.cxstate")
-	chainTestCxRun(t, "chain", "genesis", "--spec", specPath, "-o", statePath, bank)
+	chainTestCxChainRun(t, "genesis", "--spec", specPath, "-o", statePath, bank)
 	want, err := os.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
@@ -219,10 +219,10 @@ func TestIntegrationChainPackagesSameAsCx(t *testing.T) {
 		var problem *chain.Refusal
 		chainTestStdoutQuiet(t, func() { step, problem = chain.StepGenesis(astbuild.AST, spec) })
 		if problem != nil {
-			t.Fatal(problem.RefusalMessage)
+			t.Fatal(string(problem.RefusalDescriptionText))
 		}
 		if !bytes.Equal(step.StepState, want) {
-			t.Errorf("%s: the genesis state of cx-fiber differs from that of cx chain genesis", root)
+			t.Errorf("%s: the genesis state of cx-fiber differs from that of cx-chain genesis", root)
 		}
 	}
 	if hashes[0] != hashes[1] {

@@ -36,9 +36,6 @@ github.com/clipperhouse/uax29/v2/graphemes
 # github.com/dustin/go-humanize v1.1.0
 ## explicit; go 1.21
 github.com/dustin/go-humanize
-# github.com/fatih/color v1.19.0
-## explicit; go 1.25.0
-github.com/fatih/color
 # github.com/go-gl/gl v0.0.0-20260331235117-4566fea9a276
 ## explicit; go 1.12
 github.com/go-gl/gl/v3.2-compatibility/gl
@@ -57,29 +54,12 @@ github.com/go-gl/glfw/v3.3/glfw/glfw/src
 github.com/golang/freetype
 github.com/golang/freetype/raster
 github.com/golang/freetype/truetype
-# github.com/inconshreveable/mousetrap v1.1.0
-## explicit; go 1.18
-github.com/inconshreveable/mousetrap
 # github.com/itchyny/gojq v0.12.20
 ## explicit; go 1.24.0
 github.com/itchyny/gojq
 # github.com/itchyny/timefmt-go v0.1.9
 ## explicit; go 1.24
 github.com/itchyny/timefmt-go
-# github.com/ivanpirog/coloredcobra v1.0.2-0.20261108023330-9f19e1d2ab67
-## explicit; go 1.15
-github.com/ivanpirog/coloredcobra
-# github.com/klauspost/compress v1.20.5
-## explicit; go 1.25
-github.com/klauspost/compress
-github.com/klauspost/compress/fse
-github.com/klauspost/compress/huff0
-github.com/klauspost/compress/internal/cpuinfo
-github.com/klauspost/compress/internal/le
-github.com/klauspost/compress/internal/regmask
-github.com/klauspost/compress/internal/snapref
-github.com/klauspost/compress/zstd
-github.com/klauspost/compress/zstd/internal/xxhash
 # github.com/klauspost/cpuid/v2 v2.0.9
 ## explicit; go 1.13
 github.com/klauspost/cpuid/v2
@@ -104,6 +84,10 @@ github.com/shopspring/decimal
 # github.com/sirupsen/logrus v1.10.3-0.20261118153946-954b418844d9
 ## explicit; go 1.23
 github.com/sirupsen/logrus
+# github.com/skycoin/cx-chain v0.0.0-20261219195132-6d5910fa928e
+## explicit; go 1.27.5
+github.com/skycoin/cx-chain
+github.com/skycoin/cx-chain/cx-chain.state
 # github.com/skycoin/gltext v0.0.0-20200425002731-afdd8ff94e14
 ## explicit
 github.com/skycoin/gltext
@@ -132,7 +116,6 @@ github.com/skycoin/skycoin/src/coin
 github.com/skycoin/skycoin/src/eth
 github.com/skycoin/skycoin/src/params
 github.com/skycoin/skycoin/src/transaction
-github.com/skycoin/skycoin/src/util/calvin
 github.com/skycoin/skycoin/src/util/droplet
 github.com/skycoin/skycoin/src/util/elapse
 github.com/skycoin/skycoin/src/util/fee
@@ -148,9 +131,8 @@ github.com/skycoin/skycoin/src/wallet
 github.com/skycoin/skycoin/src/wallet/bip44wallet
 github.com/skycoin/skycoin/src/wallet/sweep
 github.com/skycoin/skycoin/src/wallet/sweep/plan
-# github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261202211758-d3129e070675
-## explicit; go 1.27.4
-github.com/skycoin/skycoin-cx
+# github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261219192355-8f386e1d2518
+## explicit; go 1.27.5
 github.com/skycoin/skycoin-cx/t0-cx-compiler-sourceargs
 github.com/skycoin/skycoin-cx/t0-cx-core-assert
 github.com/skycoin/skycoin-cx/t0-cx-core-digest
@@ -160,31 +142,24 @@ github.com/skycoin/skycoin-cx/t0-cx-core-syspackages
 github.com/skycoin/skycoin-cx/t0-cx-core-textsections
 github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes
 github.com/skycoin/skycoin-cx/t0-cx-library-cipherstate
-github.com/skycoin/skycoin-cx/t0-cx-library-filetable
+github.com/skycoin/skycoin-cx/t0-cx-library-glfw
 github.com/skycoin/skycoin-cx/t0-cx-library-terminal
-github.com/skycoin/skycoin-cx/t0-cx-runtime-buildversion
+github.com/skycoin/skycoin-cx/t0-cx-library-webgl
 github.com/skycoin/skycoin-cx/t0-cx-runtime-filelog
 github.com/skycoin/skycoin-cx/t0-cx-runtime-hostcommand
 github.com/skycoin/skycoin-cx/t0-cx-runtime-output
 github.com/skycoin/skycoin-cx/t1-cx-core-objmodel
 github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable
 github.com/skycoin/skycoin-cx/t1-cx-library-networkbatch
-github.com/skycoin/skycoin-cx/t1-cx-library-terminalos
-github.com/skycoin/skycoin-cx/t1-cx-runtime-hostrecord
 github.com/skycoin/skycoin-cx/t1-cx-runtime-hosttrace
 github.com/skycoin/skycoin-cx/t1-cx-runtime-profiling
-github.com/skycoin/skycoin-cx/t1-cx-runtime-sandbox
-github.com/skycoin/skycoin-cx/t1-cx-tools-corearchive
 github.com/skycoin/skycoin-cx/t10-cx-compiler-embedding
-github.com/skycoin/skycoin-cx/t10-cx-tools-repl
-github.com/skycoin/skycoin-cx/t11-cx-command-cx
 github.com/skycoin/skycoin-cx/t2-cx-core-stringpool
 github.com/skycoin/skycoin-cx/t2-cx-library-cxshell
 github.com/skycoin/skycoin-cx/t2-cx-library-reflecttable
 github.com/skycoin/skycoin-cx/t2-cx-runtime-fileprovider
 github.com/skycoin/skycoin-cx/t2-cx-runtime-gc
 github.com/skycoin/skycoin-cx/t2-cx-runtime-ir
-github.com/skycoin/skycoin-cx/t3-cx-compiler-llvm
 github.com/skycoin/skycoin-cx/t3-cx-core-ast
 github.com/skycoin/skycoin-cx/t3-cx-runtime-vm
 github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild
@@ -205,22 +180,20 @@ github.com/skycoin/skycoin-cx/t4-cx-runtime-printer
 github.com/skycoin/skycoin-cx/t5-cx-compiler-partialparsing
 github.com/skycoin/skycoin-cx/t5-cx-library-cxshellopcodes
 github.com/skycoin/skycoin-cx/t5-cx-library-fileopcodes
-github.com/skycoin/skycoin-cx/t5-cx-runtime-chain
 github.com/skycoin/skycoin-cx/t5-cx-runtime-core
 github.com/skycoin/skycoin-cx/t6-cx-library-graphics
 github.com/skycoin/skycoin-cx/t7-cx-runtime-libraries
 github.com/skycoin/skycoin-cx/t8-cx-compiler-fullparsing
 github.com/skycoin/skycoin-cx/t9-cx-compiler-parsing
-# github.com/spf13/cobra v1.10.2
-## explicit; go 1.15
-github.com/spf13/cobra
-# github.com/spf13/pflag v1.1.0
-## explicit; go 1.12
-github.com/spf13/pflag
+# github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261219192355-8f386e1d2518
+## explicit; go 1.27.5
+github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-library-filetable
+github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath
+github.com/skycoin/skycoin-cx/t0-cx-library-driver/t1-cx-runtime-sandbox
 # github.com/u-root/u-root v0.16.1-0.20261202061034-b65ce18830e6
 ## explicit; go 1.27.0
 github.com/u-root/u-root/pkg/ls
-# golang.org/x/crypto v0.59.0
+# golang.org/x/crypto v0.60.0
 ## explicit; go 1.26.0
 golang.org/x/crypto/chacha20
 golang.org/x/crypto/chacha20poly1305

@@ -4,9 +4,10 @@ skycoin-cx-fiber
 cx-fiber runs a CX chain on a Skycoin fiber chain. The fiber chain orders the
 calls of a CX program, signs them and charges coin hours for them, and every
 node checks each block by running its calls again. It was the commands
-cx chain fiber, node, call, split and state of skycoin-cx, which now keeps
-the plain chain of a signed log (cx chain spec, genesis, apply, key, publish,
-replay). The design is in docs/ChainOnSkycoin.md.
+cx chain fiber, node, call, split and state of skycoin-cx. The plain chain of
+a signed log (spec, genesis, apply, key, publish, replay) is now cx-chain,
+https://github.com/skycoin/cx-chain, and cx-fiber imports its chain package.
+The design is in docs/ChainOnSkycoin.md.
 
 A node runs the Skycoin visor alone, without the Skycoin daemon and its gnet
 and pex networking. The publisher makes the blocks. A peer pulls them from
@@ -20,24 +21,26 @@ Layout
   docs               ChainOnSkycoin.md, the design
   vendor             every dependency, so a clean clone builds offline
 
-go.mod pins github.com/skycoin/skycoin-cx at a commit and
-github.com/skycoin/skycoin at the version with the BlockCheck and
-BlockBodyFinish hooks of the visor (skycoin/skycoin#3349). The tool line of
-go.mod vendors cx of that skycoin-cx too, which makes the chain spec and the
-keys and is the reference the tests check cx-fiber against.
+go.mod pins github.com/skycoin/cx-chain and github.com/skycoin/skycoin-cx at
+a commit each, and github.com/skycoin/skycoin at the version with the
+BlockCheck and BlockBodyFinish hooks of the visor (skycoin/skycoin#3349). The
+tool line of go.mod vendors the cx-chain command too, which makes the chain
+spec and the keys and is the reference the tests check cx-fiber against.
+cx-fiber compiles a program the way cx-chain does, so both reach the same
+genesis state.
 
 
 1. Build from a clean clone, offline
 ------------------------------------
 
-Needs Go 1.27.4 or later and make. Nothing is downloaded: the build reads
+Needs Go 1.27.5 or later and make. Nothing is downloaded: the build reads
 vendor/.
 
   git clone https://github.com/skycoin/skycoin-cx-fiber
   cd skycoin-cx-fiber
-  GOPROXY=off GOFLAGS=-mod=vendor make build build-cx
+  GOPROXY=off GOFLAGS=-mod=vendor make build build-cx-chain
 
-This writes bin/cx-fiber and bin/cx. Both build with the netgo and osusergo
+This writes bin/cx-fiber and bin/cx-chain. Both build with the netgo and osusergo
 tags and need no cgo. A release build with cgo off is
 
   CGO_ENABLED=0 go build -trimpath -ldflags=-s -tags "netgo osusergo" -o bin/cx-fiber ./cmd/cx-fiber
@@ -60,16 +63,16 @@ Expected, with "no cgo" from the cgo check:
 
 What they check:
 
-  TestIntegrationChainCompileSameAsCx
+  TestIntegrationChainCompileSameAsCxChain
       the genesis state cx-fiber compiles for each example is byte for byte
-      the one of cx chain genesis
+      the one of cx-chain genesis
   TestIntegrationChainFiberLedger*
       calls of every size, damaged calls, refused calls, faults, step limits,
       damaged records and tampered receipts on in-process ledgers
   TestIntegrationChainFiberNodes*
       a publisher and a peer as processes: the examples, refused calls with
       peer restarts, and a tampering publisher whose block the peer refuses.
-      Each final hash equals what cx chain publish reaches with the same
+      Each final hash equals what cx-chain publish reaches with the same
       calls. Linux only, and skipped with -short.
   TestIntegrationChainSourceBaseNames
       the directory of a source file changes neither the state nor the
@@ -86,8 +89,8 @@ Run the nodes in two more terminals, or in the background as here.
   cp $OLDPWD/cmd/cx-fiber/testdata/chain/counter.cx .
   R=$OLDPWD/bin
 
-  $R/cx chain spec > spec.txt
-  $R/cx chain key > key.txt
+  $R/cx-chain spec > spec.txt
+  $R/cx-chain key > key.txt
   awk '/^secret_key/ { print $2 }' key.txt > secret.hex
   $R/cx-fiber fiber --secret-key secret.hex -o fiber.txt
 
@@ -101,9 +104,9 @@ The publisher (a) sends the genesis entry and puts it in block 1. Wait for
 
   [state] key value
   sequence 1
-  block 64ac0595d2ed5da347b9068b089fa708ee26293718a97ef2eb01cd6f6eb39058
+  block 9a428edab3202006e2acb4cc481e0dcf43a68ca63536dc70fa409de099bce9ce
   started true
-  state_hash 7de56436469ce9429ae3013c8b5f65707d14be739eb4c251ef271da018b6bff2
+  state_hash b962e34ee2425dd5987c46228b52543ba0fa0161e0b1d19f2def405242492c4b
   publisher true
   burn_factor 10
 
@@ -111,18 +114,18 @@ Split the coins of the key into outputs, then send a call to the publisher:
 
   $R/cx-fiber split --node http://127.0.0.1:46101 --secret-key secret.hex --count 3 --wait
 
-  transaction b5e012fdc948d7a986086b2b67e4da9cc205c04349368990b83eafd38f8ec7d6
+  transaction b91462b363bd88071008259524505c6c35edd9196d94a7c190b03f3ea8ddb3a8
   sequence 2
   burned_hours 4500000000000
 
   $R/cx-fiber call --node http://127.0.0.1:46101 --secret-key secret.hex --wait --call bc.addCounter 5
 
-  transaction ef2d943f2d8483480aa87b122e00559932199cb1346d500d097109b58dc5afc1
+  transaction 7dbb90299631aafbc800a5a36d26f869e4d07c4546c7f47ca0281759339b6999
   sequence 3
   burned_hours 1012500000001
   steps 2
   refusal_code 0
-  state_hash dd1599dbadfa19c0c4f9101157d060ba8578386d834ddb7eab867ddf6302d4b7
+  state_hash 788a81a3a16903b579d01fae9ce390729547e211f25c5e3e426a6b2012934840
 
 Wait until the peer shows the same block as the publisher, since a peer
 answers from the blocks it has, then send a call to the peer, which passes
@@ -131,12 +134,12 @@ it to the publisher:
   $R/cx-fiber state --node http://127.0.0.1:46201
   $R/cx-fiber call --node http://127.0.0.1:46201 --secret-key secret.hex --wait --call bc.incCounter
 
-  transaction 08264418bbaa8dc4c4db4ec53a7e227847b973c07fd2f4abd2a8ef66f1d7d81d
+  transaction ff82773abf403b41179093445d34a2b35706562acea48a1b831fe7ee5cd1de6f
   sequence 4
   burned_hours 911250000001
   steps 2
   refusal_code 0
-  state_hash e6c45e083b62f8d36cd640adc1aec53229cf135fbbf9bfcfe6e0e66448b21e99
+  state_hash e5fea2894b8c329bb0c977de683e62856a93744f82d364dff9367e6ca96c3c16
 
 Both nodes now hold the same block and the same CX state:
 
@@ -144,35 +147,40 @@ Both nodes now hold the same block and the same CX state:
   $R/cx-fiber state --node http://127.0.0.1:46201
 
   sequence 4
-  block 9bce8016f302ba87e61312f23cf2c2940a9de8f7f28d6a34c0b689862ea51f50
+  block ef0457f649808a939ee71e4ebf4d4344083c0f2ca0831bd0621806ca7e8892a0
   started true
-  state_hash e6c45e083b62f8d36cd640adc1aec53229cf135fbbf9bfcfe6e0e66448b21e99
+  state_hash e5fea2894b8c329bb0c977de683e62856a93744f82d364dff9367e6ca96c3c16
   publisher true        (false on the peer)
 
-Check the hash against cx alone, which runs the same calls without a fiber
+Check the hash against cx-chain alone, which runs the same calls without a fiber
 chain:
 
   printf 'bc.addCounter 5\nbc.incCounter\n' > ran.calls
-  $R/cx chain publish --spec spec.txt --calls ran.calls --secret-key secret.hex -o ran.cxlog counter.cx
+  $R/cx-chain publish --spec spec.txt --calls ran.calls --secret-key secret.hex -o ran.cxlog counter.cx
 
   Blockchain counter: 5
   Blockchain counter: 6
-  0 0 7de56436469ce9429ae3013c8b5f65707d14be739eb4c251ef271da018b6bff2
-  1 2 dd1599dbadfa19c0c4f9101157d060ba8578386d834ddb7eab867ddf6302d4b7
-  2 2 e6c45e083b62f8d36cd640adc1aec53229cf135fbbf9bfcfe6e0e66448b21e99
+  0 0 b962e34ee2425dd5987c46228b52543ba0fa0161e0b1d19f2def405242492c4b
+  1 2 788a81a3a16903b579d01fae9ce390729547e211f25c5e3e426a6b2012934840
+  2 2 e5fea2894b8c329bb0c977de683e62856a93744f82d364dff9367e6ca96c3c16
+
+A replay of that log with the public key checks the signatures and reaches
+the same hashes:
+
+  $R/cx-chain replay --spec spec.txt --log ran.cxlog --public-key $(awk '/^public_key/ { print $2 }' key.txt) counter.cx
 
 Stop the nodes with an interrupt:
 
   kill -INT %1 %2
 
-What to compare. The three state hashes 7de56436..., dd1599db... and
-e6c45e08... are the same on every run and every machine for the skycoin-cx
+What to compare. The three state hashes b962e34e..., 788a81a3... and
+e5fea289... are the same on every run and every machine for the skycoin-cx
 that go.mod pins, because the CX state holds only the program, its memory
-and the language version (2612020001 in spec.txt). The keys, the block
+and the language version (2612180004 in spec.txt). The keys, the block
 hashes, the transaction ids and the burned coin hours differ on every run,
 since a fresh key, the block times and the random nonce of each Skycoin
 signature enter them. After a change of the pinned skycoin-cx that changes
-the language version, the state hashes change, and cx chain publish gives
+the language version, the state hashes change, and cx-chain publish gives
 the new ones.
 
 The publisher log a.log shows "cx-fiber: block N published with M
@@ -203,12 +211,12 @@ gocloc --not-match-d='(vendor|node_modules|\.git)' .
 -------------------------------------------------------------------------------
 Language                     files          blank        comment           code
 -------------------------------------------------------------------------------
-Go                               9            175            300           2662
+Go                              10            188            310           2914
+Plain Text                       1             57              0            165
 Markdown                         1             36              0            143
-Plain Text                       1             47              0            132
 YAML                             1              0              4             44
 Makefile                         1             12              2             27
 -------------------------------------------------------------------------------
-TOTAL                           13            270            306           3008
+TOTAL                           14            293            316           3293
 -------------------------------------------------------------------------------
 ```

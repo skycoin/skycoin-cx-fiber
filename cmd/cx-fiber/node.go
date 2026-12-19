@@ -27,16 +27,16 @@ import (
 	textsections "github.com/skycoin/skycoin-cx/t0-cx-core-textsections"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 
 	"github.com/skycoin/skycoin-cx-fiber/fiberchain"
 )
 
-// chainNodeAdjust, when set, changes the visor config of cx chain node
+// chainNodeAdjust, when set, changes the visor config of cx-fiber node
 // before the node starts. Only the tests set it.
 var chainNodeAdjust func(config *visor.Config, ledger *fiberchain.Ledger)
 
-// chainNodeCoinsDefault is the coins of the genesis block cx chain fiber
+// chainNodeCoinsDefault is the coins of the genesis block cx-fiber fiber
 // writes, 100 million coins in droplets as on Skycoin.
 const chainNodeCoinsDefault uint64 = 100_000_000 * 1_000_000
 
@@ -44,7 +44,7 @@ const chainNodeCoinsDefault uint64 = 100_000_000 * 1_000_000
 // publisher without --block-interval.
 const chainNodeBlockIntervalDefault = 2
 
-// chainNodeWaitLimit is how long cx chain call --wait waits for its block.
+// chainNodeWaitLimit is how long cx-fiber call --wait waits for its block.
 const chainNodeWaitLimit = 2 * time.Minute
 
 // chainNodeBlocksBatch is how many stored blocks a node checks at a time
@@ -193,7 +193,7 @@ func chainNodeRun(options chainOptions) int {
 	}
 	genesis, chainProblem := chain.StepGenesis(astbuild.AST, spec)
 	if chainProblem != nil {
-		return chainFail(chainProblem.RefusalMessage)
+		return chainFail(string(chainProblem.RefusalDescriptionText))
 	}
 	ledger, err := fiberchain.LedgerNew(fiberchain.LedgerConfig{
 		LedgerConfigSpec:         spec,
@@ -220,11 +220,12 @@ func chainProgramHash(paths []string) ([sha256.Size]byte, error) {
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
+	fileNames := make([]string, len(names))
 	sources := make([][]byte, len(texts))
 	for index, text := range texts {
-		sources[index] = []byte(text)
+		fileNames[index], sources[index] = string(names[index]), []byte(text)
 	}
-	return fiberchain.ProgramHash(names, sources), nil
+	return fiberchain.ProgramHash(fileNames, sources), nil
 }
 
 // chainNodeServe opens the database of the node, checks the blocks it
@@ -383,9 +384,9 @@ func chainNodeBlocksWrite(node *visor.Visor, since uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	section := textsections.TextSection{TextSectionName: chainNodeSectionBlocks, TextSectionColumns: []string{"block"}}
+	section := textsections.TextSection{TextSectionName: chainNodeSectionBlocks, TextSectionColumns: []textsections.TextSectionColumnName{"block"}}
 	for _, block := range blocks {
-		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: hex.EncodeToString(encoder.Serialize(block))})
+		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: textsections.TextSectionEntryLineText(hex.EncodeToString(encoder.Serialize(block)))})
 	}
 	return textsections.TextSectionsWrite(nil, []textsections.TextSection{section}), nil
 }
@@ -399,7 +400,7 @@ func chainNodeBlocksRead(content []byte) ([]coin.SignedBlock, error) {
 	section, _ := textsections.TextSectionFind(sections, chainNodeSectionBlocks)
 	blocks := make([]coin.SignedBlock, len(section.TextSectionEntries))
 	for index, entry := range section.TextSectionEntries {
-		encoded, err := hex.DecodeString(entry.TextSectionEntryText)
+		encoded, err := hex.DecodeString(string(entry.TextSectionEntryText))
 		if err != nil {
 			return nil, err
 		}
@@ -639,7 +640,7 @@ func chainNodeCallsWrite(node *visor.Visor, ledger *fiberchain.Ledger) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	section := textsections.TextSection{TextSectionName: chainNodeSectionCalls, TextSectionColumns: []string{"sequence", "transaction", "steps", "refusal_code", "state_hash", "call"}}
+	section := textsections.TextSection{TextSectionName: chainNodeSectionCalls, TextSectionColumns: []textsections.TextSectionColumnName{"sequence", "transaction", "steps", "refusal_code", "state_hash", "call"}}
 	for sequence := uint64(1); sequence <= head.Seq(); sequence++ {
 		stored, err := node.GetSignedBlockBySeq(sequence)
 		if err != nil {
@@ -650,8 +651,8 @@ func chainNodeCallsWrite(node *visor.Visor, ledger *fiberchain.Ledger) ([]byte, 
 			return nil, fmt.Errorf("block %d is not checked", sequence)
 		}
 		for _, call := range block.LedgerBlockCalls {
-			section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: fmt.Sprintf("%d %s %d %d %x %s",
-				sequence, call.LedgerCallTransaction.Hex(), call.LedgerCallResult.CallResultStepCount, call.LedgerCallResult.CallResultRefusalCode, block.LedgerBlockStateHash, call.LedgerCallText)})
+			section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: textsections.TextSectionEntryLineText(fmt.Sprintf("%d %s %d %d %x %s",
+				sequence, call.LedgerCallTransaction.Hex(), call.LedgerCallResult.CallResultStepCount, call.LedgerCallResult.CallResultRefusalCode, block.LedgerBlockStateHash, call.LedgerCallText))})
 		}
 	}
 	return textsections.TextSectionsWrite(nil, []textsections.TextSection{section}), nil
@@ -681,7 +682,7 @@ func chainNodeOutputsWrite(node *visor.Visor, addressText string) ([]byte, error
 	for _, output := range spent[address] {
 		spentHashes[output.Hash()] = true
 	}
-	section := textsections.TextSection{TextSectionName: chainNodeSectionOutputs, TextSectionColumns: []string{"output", "droplets", "hours"}}
+	section := textsections.TextSection{TextSectionName: chainNodeSectionOutputs, TextSectionColumns: []textsections.TextSectionColumnName{"output", "droplets", "hours"}}
 	for _, output := range unspents[address] {
 		if spentHashes[output.Hash()] {
 			continue
@@ -690,7 +691,7 @@ func chainNodeOutputsWrite(node *visor.Visor, addressText string) ([]byte, error
 		if err != nil {
 			return nil, err
 		}
-		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: fmt.Sprintf("%s %d %d", output.Hash().Hex(), output.Body.Coins, hours)})
+		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: textsections.TextSectionEntryLineText(fmt.Sprintf("%s %d %d", output.Hash().Hex(), output.Body.Coins, hours))})
 	}
 	return textsections.TextSectionsWrite(nil, []textsections.TextSection{section}), nil
 }
@@ -701,9 +702,13 @@ func chainNodeCallRun(options chainOptions) int {
 	if options.chainOptionsCall == "" {
 		return chainFail("call needs --call")
 	}
-	text := chain.CallText(chain.Call{CallFunction: options.chainOptionsCall, CallArguments: options.chainOptionsRest})
+	call := chain.Call{CallFunction: chain.CallFunctionReferenceText(options.chainOptionsCall)}
+	for _, argument := range options.chainOptionsRest {
+		call.CallArguments = append(call.CallArguments, chain.CallArgumentText(argument))
+	}
+	text := chain.CallText(call)
 	return chainNodeTransactionSendRun(options, func(input cipher.SHA256, coins, hours uint64, key cipher.SecKey, burnFactor uint32) (coin.Transaction, error) {
-		return fiberchain.TransactionCallMake(input, coins, hours, key, text, burnFactor)
+		return fiberchain.TransactionCallMake(input, coins, hours, key, string(text), burnFactor)
 	})
 }
 
@@ -821,15 +826,15 @@ func chainNodeOutputLargest(content []byte) (cipher.SHA256, uint64, uint64, stri
 	var input cipher.SHA256
 	var coins, hours uint64
 	for _, entry := range section.TextSectionEntries {
-		fields := strings.Fields(entry.TextSectionEntryText)
+		fields := strings.Fields(string(entry.TextSectionEntryText))
 		if len(fields) != 3 {
-			return input, 0, 0, "the node gives an output line " + strconv.Quote(entry.TextSectionEntryText)
+			return input, 0, 0, "the node gives an output line " + strconv.Quote(string(entry.TextSectionEntryText))
 		}
 		entryCoins, coinsErr := strconv.ParseUint(fields[1], 10, 64)
 		entryHours, hoursErr := strconv.ParseUint(fields[2], 10, 64)
 		hash, hashErr := cipher.SHA256FromHex(fields[0])
 		if coinsErr != nil || hoursErr != nil || hashErr != nil {
-			return input, 0, 0, "the node gives an output line " + strconv.Quote(entry.TextSectionEntryText)
+			return input, 0, 0, "the node gives an output line " + strconv.Quote(string(entry.TextSectionEntryText))
 		}
 		if entryCoins > coins && entryHours > 0 {
 			input, coins, hours = hash, entryCoins, entryHours
@@ -897,13 +902,13 @@ func chainNodeAnswer(response *http.Response) ([]byte, error) {
 // chainNodeSectionWrite returns one section name of key value lines in the
 // CX text form, after the comment unless it is empty.
 func chainNodeSectionWrite(comment, name string, values [][2]string) []byte {
-	section := textsections.TextSection{TextSectionName: name, TextSectionColumns: []string{"key", "value"}}
+	section := textsections.TextSection{TextSectionName: textsections.TextSectionHeaderName(name), TextSectionColumns: []textsections.TextSectionColumnName{"key", "value"}}
 	for _, value := range values {
-		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: value[0] + " " + value[1]})
+		section.TextSectionEntries = append(section.TextSectionEntries, textsections.TextSectionEntry{TextSectionEntryText: textsections.TextSectionEntryLineText(value[0] + " " + value[1])})
 	}
-	var comments []string
+	var comments []textsections.TextSectionCommentText
 	if comment != "" {
-		comments = []string{comment}
+		comments = []textsections.TextSectionCommentText{textsections.TextSectionCommentText(comment)}
 	}
 	return textsections.TextSectionsWrite(comments, []textsections.TextSection{section})
 }
@@ -915,13 +920,13 @@ func chainNodeSectionValues(content []byte, name string) (map[string]string, str
 	if err != nil {
 		return nil, err.Error()
 	}
-	section, found := textsections.TextSectionFind(sections, name)
+	section, found := textsections.TextSectionFind(sections, textsections.TextSectionHeaderName(name))
 	if !found {
 		return nil, "no [" + name + "] section"
 	}
 	values := map[string]string{}
 	for _, entry := range section.TextSectionEntries {
-		key, value, _ := strings.Cut(entry.TextSectionEntryText, " ")
+		key, value, _ := strings.Cut(string(entry.TextSectionEntryText), " ")
 		values[key] = value
 	}
 	return values, ""

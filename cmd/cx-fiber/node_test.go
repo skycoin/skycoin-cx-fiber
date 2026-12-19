@@ -19,7 +19,7 @@ import (
 	"github.com/skycoin/skycoin/src/visor"
 
 	textsections "github.com/skycoin/skycoin-cx/t0-cx-core-textsections"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 
 	"github.com/skycoin/skycoin-cx-fiber/fiberchain"
 )
@@ -232,12 +232,12 @@ func (fiber *chainTestFiber) chainTestFiberReference(t *testing.T, texts []strin
 	t.Helper()
 	step := fiber.chainTestFiberGenesis
 	for _, text := range texts {
-		call, problem := chain.CallParse(text)
+		call, problem := chain.CallParse(chain.CallLineText(text))
 		if problem == nil {
 			step, problem = chain.StepApply(step.StepState, fiber.chainTestFiberSpec, call)
 		}
 		if problem != nil {
-			t.Fatalf("reference %q: %s", text, problem.RefusalMessage)
+			t.Fatalf("reference %q: %s", text, string(problem.RefusalDescriptionText))
 		}
 	}
 	return step.StepHash
@@ -489,7 +489,7 @@ func chainTestFiberCommandRun(t *testing.T, arguments ...string) map[string]stri
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
-		t.Fatalf("cx %s: %v\n%s%s", strings.Join(arguments, " "), err, stdout.String(), stderr.String())
+		t.Fatalf("cx-chain %s: %v\n%s%s", strings.Join(arguments, " "), err, stdout.String(), stderr.String())
 	}
 	values := map[string]string{}
 	for _, line := range strings.Split(stdout.String(), "\n") {
@@ -606,11 +606,14 @@ func chainTestNodesCalls(t *testing.T, nodes *chainTestNodes, texts []string) ui
 	}
 	var transactions []string
 	for _, text := range texts {
-		call, problem := chain.CallParse(text)
+		call, problem := chain.CallParse(chain.CallLineText(text))
 		if problem != nil {
-			t.Fatal(problem.RefusalMessage)
+			t.Fatal(string(problem.RefusalDescriptionText))
 		}
-		arguments := append([]string{"call", "--node", publisher, "--secret-key", nodes.chainTestNodesSecret, "--call", call.CallFunction}, call.CallArguments...)
+		arguments := []string{"call", "--node", publisher, "--secret-key", nodes.chainTestNodesSecret, "--call", string(call.CallFunction)}
+		for _, argument := range call.CallArguments {
+			arguments = append(arguments, string(argument))
+		}
 		transactions = append(transactions, chainTestFiberCommandRun(t, arguments...)["transaction"])
 	}
 	var highest uint64
@@ -658,7 +661,7 @@ func chainTestNodeCalls(t *testing.T, node *chainTestNode) ([][]string, string) 
 	section, _ := textsections.TextSectionFind(sections, chainNodeSectionCalls)
 	var calls [][]string
 	for _, entry := range section.TextSectionEntries {
-		fields := strings.SplitN(entry.TextSectionEntryText, " ", 6)
+		fields := strings.SplitN(string(entry.TextSectionEntryText), " ", 6)
 		if len(fields) != 6 {
 			t.Fatalf("a calls line %q", entry.TextSectionEntryText)
 		}
@@ -669,7 +672,7 @@ func chainTestNodeCalls(t *testing.T, node *chainTestNode) ([][]string, string) 
 
 // chainTestNodesCheck waits until the peer reaches the head of the
 // publisher at sequence or later, checks that both list the same calls,
-// and that the state hash is the one cx chain publish reaches with the
+// and that the state hash is the one cx-chain publish reaches with the
 // calls that ran, in block order. It returns the calls.
 func chainTestNodesCheck(t *testing.T, nodes *chainTestNodes, name string, sequence uint64) [][]string {
 	t.Helper()
@@ -686,7 +689,7 @@ func chainTestNodesCheck(t *testing.T, nodes *chainTestNodes, name string, seque
 		}
 	}
 	if want := chainTestPublishReference(t, nodes, name, ran); hash != want {
-		t.Fatalf("both nodes reach %s, cx chain publish of the calls that ran %s", hash, want)
+		t.Fatalf("both nodes reach %s, cx-chain publish of the calls that ran %s", hash, want)
 	}
 	t.Logf("%s: block %d, %d calls, publisher and peer at %s", name, sequence, len(calls), hash)
 	return calls
@@ -711,7 +714,7 @@ func TestIntegrationChainFiberNodesExamples(t *testing.T) {
 			nodes := chainTestNodesStart(t, spec, name, false)
 			var texts []string
 			for _, call := range chainTestCalls(t, name) {
-				texts = append(texts, chain.CallText(call))
+				texts = append(texts, string(chain.CallText(call)))
 			}
 			sequence := chainTestNodesCalls(t, nodes, texts)
 			if calls := chainTestNodesCheck(t, nodes, name, sequence); len(calls) != len(texts) {
@@ -779,7 +782,7 @@ func TestIntegrationChainFiberNodesTampered(t *testing.T) {
 	t.Logf("the peer refused block %d and stays at %s", sequence, before)
 }
 
-// chainTestPublishReference returns the last state hash cx chain publish
+// chainTestPublishReference returns the last state hash cx-chain publish
 // prints for the calls of texts on the chain example name, run in a process
 // of its own from the examples directory, so it compiles the file under its
 // base name as the nodes do.
@@ -793,22 +796,22 @@ func chainTestPublishReference(t *testing.T, nodes *chainTestNodes, name string,
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(chainTestCxBuild(t), "chain", "publish", "--spec", filepath.Join(nodes.chainTestNodesDirectory, "spec.txt"), "--calls", callsPath,
+	command := exec.Command(chainTestCxChainBuild(t), "publish", "--spec", filepath.Join(nodes.chainTestNodesDirectory, "spec.txt"), "--calls", callsPath,
 		"--secret-key", nodes.chainTestNodesSecret, "-o", filepath.Join(nodes.chainTestNodesDirectory, "reference.cxlog"), name)
 	command.Dir = examples
 	output, err := command.CombinedOutput()
 	if err != nil {
-		t.Fatalf("cx chain publish: %v\n%s", err, output)
+		t.Fatalf("cx-chain publish: %v\n%s", err, output)
 	}
 	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	fields := strings.Fields(lines[len(lines)-1])
 	if len(fields) != 3 {
-		t.Fatalf("cx chain publish ends with %q", lines[len(lines)-1])
+		t.Fatalf("cx-chain publish ends with %q", lines[len(lines)-1])
 	}
 	return fields[2]
 }
 
-// TestIntegrationChainSourceBaseNames gives cx chain genesis and the program hash of a
+// TestIntegrationChainSourceBaseNames gives cx-chain genesis and the program hash of a
 // node the same source in two directories and under another base name. The
 // directory changes neither, and the base name changes both (#671).
 func TestIntegrationChainSourceBaseNames(t *testing.T) {
@@ -832,7 +835,7 @@ func TestIntegrationChainSourceBaseNames(t *testing.T) {
 			t.Fatal(err)
 		}
 		statePath := filepath.Join(directory, fmt.Sprintf("%d.cxstate", len(states)))
-		chainTestCxRun(t, "chain", "genesis", "--spec", specPath, "-o", statePath, path)
+		chainTestCxChainRun(t, "genesis", "--spec", specPath, "-o", statePath, path)
 		state, err := os.ReadFile(statePath)
 		if err != nil {
 			t.Fatal(err)

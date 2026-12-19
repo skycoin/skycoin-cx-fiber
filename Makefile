@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: build build-cx test vet check-cgo check lint vulncheck help
+.PHONY: build build-cx-chain test vet check-cgo check lint vulncheck help
 
 EXE :=
 ifeq ($(OS),Windows_NT)
@@ -16,8 +16,8 @@ GOVULNCHECK_VERSION := v1.10.0
 build: ## Build cx-fiber into ./bin
 	go build -tags="$(TAGS)" -o ./bin/cx-fiber$(EXE) ./cmd/cx-fiber
 
-build-cx: ## Build cx of the skycoin-cx that go.mod pins into ./bin, for cx chain spec and cx chain key
-	go build -tags="$(TAGS)" -o ./bin/cx$(EXE) github.com/skycoin/skycoin-cx
+build-cx-chain: ## Build cx-chain of the version go.mod pins into ./bin, for cx-chain spec, key and publish
+	go build -tags="$(TAGS)" -o ./bin/cx-chain$(EXE) github.com/skycoin/cx-chain
 
 test: ## Run the tests, which start node processes on Linux
 	go test -tags="$(TAGS)" -count=1 ./...

@@ -51,8 +51,8 @@ compiled program hash, state hash and steps.
 The program hash is the sha256 of the sha256 of the name and of the content
 of each source file. A file is named by its path below the directory that
 holds all of them, such as `ledger/ledger.cx` for a program of several
-packages, and the files are taken in the order of that name, as cx chain
-does (chain.SourcesCanonical of skycoin-cx). The files of one directory keep
+packages, and the files are taken in the order of that name, as cx-chain
+does (chain.SourcesCanonical of cx-chain). The files of one directory keep
 their base names. The compiled program stores the names, so nodes given the
 same tree at other paths, or its files in another order, compile the same
 program.
@@ -146,11 +146,11 @@ trusted.
 
 ## Commands
 
-cx makes the spec and the keys, and cx-fiber runs the fiber chain.
+cx-chain makes the spec and the keys, and cx-fiber runs the fiber chain.
 
 ```
-cx chain spec > spec.txt
-cx chain key > key.txt
+cx-chain spec > spec.txt
+cx-chain key > key.txt
 awk '/^secret_key/ { print $2 }' key.txt > secret.hex
 cx-fiber fiber --secret-key secret.hex -o fiber.txt
 cx-fiber node --spec spec.txt --fiber fiber.txt --data-dir a --http 46101 --secret-key secret.hex counter.cx

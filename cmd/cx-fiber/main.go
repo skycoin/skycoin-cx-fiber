@@ -4,18 +4,24 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
+	"github.com/skycoin/skycoin-cx/t0-cx-compiler-sourceargs"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
+	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath"
 	"github.com/skycoin/skycoin-cx/t0-cx-runtime-output"
-	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	"github.com/skycoin/skycoin-cx/t10-cx-compiler-embedding"
+	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
-	"github.com/skycoin/skycoin-cx/t4-cx-library-compileropcodes"
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	printer "github.com/skycoin/skycoin-cx/t4-cx-runtime-printer"
 	core "github.com/skycoin/skycoin-cx/t5-cx-runtime-core"
+	"github.com/skycoin/skycoin-cx/t9-cx-compiler-parsing"
+
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // chainOptions holds the flags of cx-fiber. chainOptionsRest are the
@@ -138,7 +144,7 @@ func chainOptionsParse(args []string) (options chainOptions, problem string) {
 // of the run from it.
 func chainSpecLoad(options chainOptions) (chain.Spec, string) {
 	if options.chainOptionsSpec == "" {
-		return chain.Spec{}, "--spec is missing, cx chain spec prints one"
+		return chain.Spec{}, "--spec is missing, cx-chain spec prints one"
 	}
 	content, err := os.ReadFile(options.chainOptionsSpec)
 	if err != nil {
@@ -146,57 +152,88 @@ func chainSpecLoad(options chainOptions) (chain.Spec, string) {
 	}
 	spec, problem := chain.SpecRead(content)
 	if problem != nil {
-		return spec, problem.RefusalMessage
+		return spec, string(problem.RefusalDescriptionText)
 	}
 	chain.SpecMemoryApply(spec)
 	return spec, ""
 }
 
-// chainSourcesRead reads the source files at paths in the order cx chain
-// compiles them and returns their names and texts, see
-// chain.SourcesCanonical.
-func chainSourcesRead(paths []string) ([]string, []string, error) {
-	canonical, err := chain.SourcesCanonical(paths)
+// chainSourcesRead reads the source files and directories of paths, as
+// cx-chain takes them, in the order cx-chain compiles them and returns
+// their names and texts, see chain.SourcesCanonical.
+func chainSourcesRead(paths []string) ([]ast.CXSourceFilePathText, []string, error) {
+	if len(paths) == 0 {
+		return nil, nil, errors.New("the source files of the program are missing")
+	}
+	cxArgs, sourceFiles, sourceCode, err := sourceargs.ProjectDirectoryParse(paths, true, hostpath.SourceFileInDirectoryNew)
 	if err != nil {
 		return nil, nil, err
 	}
-	names := make([]string, len(canonical))
+	files := make([]string, len(sourceCode))
+	for index, file := range sourceCode {
+		text, readErr := io.ReadAll(file)
+		if closeErr := file.Close(); readErr == nil {
+			readErr = closeErr
+		}
+		if readErr != nil && err == nil {
+			err = readErr
+		}
+		files[index] = string(text)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(cxArgs) > 0 {
+		return nil, nil, errors.New("a chain program takes no program arguments")
+	}
+	canonical, err := chain.SourcesCanonical(sourceFiles)
+	if err != nil {
+		return nil, nil, err
+	}
+	names := make([]ast.CXSourceFilePathText, len(canonical))
 	texts := make([]string, len(canonical))
 	for index, source := range canonical {
-		text, err := os.ReadFile(source.SourcePath) //nolint:gosec // the operator names the sources
-		if err != nil {
-			return nil, nil, err
-		}
-		names[index], texts[index] = source.SourceName, string(text)
+		names[index], texts[index] = source.SourceName, files[source.SourceIndex]
 	}
 	return names, texts, nil
 }
 
 // chainCompile compiles the sources into astbuild.AST with the memory sizes
-// of the spec already set, as cx chain does: each file under its name of
-// chain.SourcesCanonical, the default libraries, the batch output mode and
-// the live net mode.
+// of the spec already set, as chainCompile of cx-chain (chain-command.go)
+// does, so both reach the same genesis state.
 func chainCompile(sources []string) int {
 	fileNames, texts, err := chainSourcesRead(sources)
 	if err != nil {
 		return chainFail(err.Error())
 	}
 	core.ExecutorMemoryLimitsClamp()
-	compileropcodes.LibraryCompilerSet(embedding.Compiler{})
 	embedding.LibrariesPrepare()
-	prgrm := embedding.ProgramNew()
-	prgrm.ProgramLibrariesEnabled = embedding.LibrariesDefault()
-	prgrm.ProgramOperationsEnabled = opcodetable.OpcodeSet{}
+	astbuild.AST = embedding.ProgramNew()
+	astbuild.AST.ProgramLibrariesEnabled = embedding.LibrariesDefault()
 	mode, _ := output.ModeByName("batch")
-	prgrm.ProgramOutputMode = mode
-	lines, err := embedding.ProgramCompile(prgrm, fileNames, texts)
-	for _, line := range lines {
-		fmt.Fprintln(os.Stderr, line)
+	astbuild.AST.ProgramOutputMode = mode
+	target := &astbuild.AST.CxIrState.CxIrStateCompileTarget
+	target.CompileTargetExecutor = core.ExecutorAuto
+	target.CompileTargetHostIndependent = true
+	target.CompileTargetSourcesClosed = true
+	embedding.CompilerStateReset(astbuild.AST)
+	if err := parsing.SourceStringsParse(texts, fileNames); err != nil {
+		if err != parsing.ErrCompilation {
+			return chainFail(err.Error())
+		}
+		return valuetypes.CXCompilationError
 	}
-	if err != nil {
-		return chainFail(err.Error())
+	if _, err := astbuild.AST.FunctionGet(astbuild.AST.CxIrState.CxIrStateNameMain, astbuild.AST.CxIrState.CxIrStateNameMain); err != nil {
+		embedding.MainPackageAdd(astbuild.AST)
 	}
-	astbuild.AST = prgrm
+	if err := parsing.SysInitFunctionAdd(astbuild.AST); err != nil {
+		return chainFail("initializing *init: " + err.Error())
+	}
+	astbuild.LineNo = 0
+	if astbuild.AST.CxIrState.CompileErrorList.CompileErrorListFailed {
+		printer.CompileErrorsPrint(astbuild.AST)
+		return valuetypes.CXCompilationError
+	}
 	return valuetypes.CXSuccess
 }
 
@@ -215,7 +252,7 @@ func chainUsagePrint() {
   cx-fiber state --node url
 
 Runs a CX chain on a Skycoin fiber chain, see docs/ChainOnSkycoin.md. The
-spec is the one cx chain spec prints.
+spec is the one cx-chain spec prints.
 
 fiber     Writes the parameters of a new Skycoin fiber chain with the key of
           --secret-key as publisher, fiber.txt without -o.

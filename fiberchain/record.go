@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	chain "github.com/skycoin/skycoin-cx/t5-cx-runtime-chain"
+	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
 
 // Genesis is the CX data of the genesis entry: the whole chain spec text,
