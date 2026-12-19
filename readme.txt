@@ -103,7 +103,7 @@ The publisher (a) sends the genesis entry and puts it in block 1. Wait for
   sequence 1
   block 64ac0595d2ed5da347b9068b089fa708ee26293718a97ef2eb01cd6f6eb39058
   started true
-  state_hash 58bcf429a72ce348d2eac982dc98e4b930a19146bd258cfbe19185dd53f83817
+  state_hash 7de56436469ce9429ae3013c8b5f65707d14be739eb4c251ef271da018b6bff2
   publisher true
   burn_factor 10
 
@@ -122,7 +122,7 @@ Split the coins of the key into outputs, then send a call to the publisher:
   burned_hours 1012500000001
   steps 2
   refusal_code 0
-  state_hash 5da47ec326886a120fe0db8a4ef418aa38faf331955fa162af5a7f8732913d99
+  state_hash dd1599dbadfa19c0c4f9101157d060ba8578386d834ddb7eab867ddf6302d4b7
 
 Wait until the peer shows the same block as the publisher, since a peer
 answers from the blocks it has, then send a call to the peer, which passes
@@ -136,7 +136,7 @@ it to the publisher:
   burned_hours 911250000001
   steps 2
   refusal_code 0
-  state_hash 4f8dac05a5af73b0a24d02b55989ac5e55138ba4ad7625a11d82fb33af0268ad
+  state_hash e6c45e083b62f8d36cd640adc1aec53229cf135fbbf9bfcfe6e0e66448b21e99
 
 Both nodes now hold the same block and the same CX state:
 
@@ -146,7 +146,7 @@ Both nodes now hold the same block and the same CX state:
   sequence 4
   block 9bce8016f302ba87e61312f23cf2c2940a9de8f7f28d6a34c0b689862ea51f50
   started true
-  state_hash 4f8dac05a5af73b0a24d02b55989ac5e55138ba4ad7625a11d82fb33af0268ad
+  state_hash e6c45e083b62f8d36cd640adc1aec53229cf135fbbf9bfcfe6e0e66448b21e99
   publisher true        (false on the peer)
 
 Check the hash against cx alone, which runs the same calls without a fiber
@@ -157,18 +157,18 @@ chain:
 
   Blockchain counter: 5
   Blockchain counter: 6
-  0 0 58bcf429a72ce348d2eac982dc98e4b930a19146bd258cfbe19185dd53f83817
-  1 2 5da47ec326886a120fe0db8a4ef418aa38faf331955fa162af5a7f8732913d99
-  2 2 4f8dac05a5af73b0a24d02b55989ac5e55138ba4ad7625a11d82fb33af0268ad
+  0 0 7de56436469ce9429ae3013c8b5f65707d14be739eb4c251ef271da018b6bff2
+  1 2 dd1599dbadfa19c0c4f9101157d060ba8578386d834ddb7eab867ddf6302d4b7
+  2 2 e6c45e083b62f8d36cd640adc1aec53229cf135fbbf9bfcfe6e0e66448b21e99
 
 Stop the nodes with an interrupt:
 
   kill -INT %1 %2
 
-What to compare. The three state hashes 58bcf429..., 5da47ec3... and
-4f8dac05... are the same on every run and every machine for the skycoin-cx
+What to compare. The three state hashes 7de56436..., dd1599db... and
+e6c45e08... are the same on every run and every machine for the skycoin-cx
 that go.mod pins, because the CX state holds only the program, its memory
-and the language version (2612010002 in spec.txt). The keys, the block
+and the language version (2612020001 in spec.txt). The keys, the block
 hashes, the transaction ids and the burned coin hours differ on every run,
 since a fresh key, the block times and the random nonce of each Skycoin
 signature enter them. After a change of the pinned skycoin-cx that changes
