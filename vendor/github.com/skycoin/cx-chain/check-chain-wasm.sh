@@ -15,7 +15,7 @@ examples=cx-chain.examples
 "$cx" key >"$dir/key"
 awk '/^secret_key/ { print $2 }' "$dir/key" >"$dir/secret"
 key=$(awk '/^public_key/ { print $2 }' "$dir/key")
-for program in counter genetic slices contract bank; do
+for program in counter genetic slices contract bank views number; do
 	source="$examples/$program.cx"
 	if [ -d "$examples/$program" ]; then
 		source="$examples/$program"

@@ -3,7 +3,6 @@ package printer
 import (
 	"fmt"
 	"io"
-	"os"
 	"runtime/debug"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
@@ -28,14 +27,8 @@ func printerVmStopLine(machine *vm.Machine) (ast.CXSourceFilePathText, int) {
 	return ast.CXSourceFilePathText(image.ImageFileNames[line.LineFile]), int(line.LineSourceIndex)
 }
 
-// VmTestFailurePrint prints a failed test as assert in t4-cx-runtime-opcodes
-// does.
-func VmTestFailurePrint(machine *vm.Machine) {
-	VmTestFailureWrite(os.Stdout, machine)
-}
-
-// VmTestFailureWrite writes a failed test to out as VmTestFailurePrint
-// prints it.
+// VmTestFailureWrite writes a failed test to out as assert in
+// t4-cx-runtime-opcodes does.
 func VmTestFailureWrite(out io.Writer, machine *vm.Machine) {
 	fileName, lineSourceIndex := printerVmStopLine(machine)
 	testDescription := machine.TestDescriptionBytes()
@@ -57,15 +50,25 @@ func printerTextWrite(out io.Writer, text string) {
 // VmErrorPrint prints the runtime error vm stopped with as the old
 // loop prints it, the call stack included. StackPrint reads the old
 // program state, so the vm memory and frames are copied into prgrm first.
+// VIOLATION HOST-115: E, gives the Go stack to the writer of the run for --debug, no program sees it.
 func VmErrorPrint(prgrm *ast.CXProgram, machine *vm.Machine, stop vm.Stop) {
 	image := machine.MachineImage
 	fileName, lineSourceIndex := printerVmStopLine(machine)
 	code := int(vm.StopExitCodes[stop])
-	stopDescription := vm.StopDescriptions[stop]
-	if stop == vm.StopHeapExhausted {
+	var stopDescription any = vm.StopDescriptions[stop]
+	stackPrint := true
+	switch stop {
+	case vm.StopHeapExhausted:
 		stopDescription = vm.StopDescriptionText(ast.RuntimeOutOfMemory{RuntimeOutOfMemoryRequest: machine.MachineHeapRequest, RuntimeOutOfMemoryTaken: machine.MachineHeapPointer, RuntimeOutOfMemoryCap: valuetypes.Pointer(image.ImageHeapSizeBytes)}.Error())
+	case vm.StopOldLoopOperatorFault:
+		// The operator ran on the old loop, which recorded the error.
+		record := &prgrm.RuntimeError
+		code, stopDescription, stackPrint = record.RuntimeErrorRecordCode, record.RuntimeErrorRecordPanicValue, record.RuntimeErrorRecordStackPrint
 	}
 	printerTextWrite(prgrm.ProgramStdoutWriterOf(), fmt.Sprintf("%s, %s, %v", ErrorHeader(fileName, lineSourceIndex), ast.ErrorString(code), stopDescription))
+	if !stackPrint {
+		return
+	}
 
 	end := ir.ImageDataEnd(image)
 	if image.ImageHeapSizeBytes != 0 {
@@ -90,6 +93,6 @@ func VmErrorPrint(prgrm *ast.CXProgram, machine *vm.Machine, stop vm.Stop) {
 	StackPrint(prgrm)
 
 	if prgrm.ProgramDebugGoStack {
-		debug.PrintStack()
+		printerTextWrite(prgrm.ProgramStderrWriterOf(), string(debug.Stack()))
 	}
 }

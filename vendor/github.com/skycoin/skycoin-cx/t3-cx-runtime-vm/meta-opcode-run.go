@@ -2,12 +2,12 @@ package vm
 
 import (
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	reflecttable "github.com/skycoin/skycoin-cx/t2-cx-library-reflecttable"
+	reflecttable "github.com/skycoin/skycoin-cx/t2-cx-core-reflecttable"
 	"github.com/skycoin/skycoin-cx/t2-cx-runtime-ir"
 )
 
 // metaOpcodeRun runs the meta opcode op on the block at offset, decision
-// D151. table is the address of the type table in the data segment, which
+// D151. table is the address of the type table in memory, which
 // meta writes in place. The inputs are i64 handles from offset 0 on, and the
 // output follows them.
 func metaOpcodeRun(op ir.Opcode, memory []byte, offset uint32, table uint32) {

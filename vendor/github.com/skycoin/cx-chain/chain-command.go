@@ -10,17 +10,17 @@ import (
 
 	"github.com/skycoin/skycoin/src/cipher"
 
-	"github.com/skycoin/skycoin-cx/t0-cx-compiler-sourceargs"
+	"github.com/skycoin/skycoin-cx/t0-cx-core-output"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath"
-	"github.com/skycoin/skycoin-cx/t0-cx-runtime-output"
+	"github.com/skycoin/skycoin-cx/t0-cx-host-sourceargs"
+	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-core-hostpath"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
-	"github.com/skycoin/skycoin-cx/t10-cx-compiler-embedding"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	printer "github.com/skycoin/skycoin-cx/t4-cx-runtime-printer"
-	core "github.com/skycoin/skycoin-cx/t5-cx-runtime-core"
-	"github.com/skycoin/skycoin-cx/t9-cx-compiler-parsing"
+	"github.com/skycoin/skycoin-cx/t6-cx-command-programrun"
+	"github.com/skycoin/skycoin-cx/t6-cx-compiler-parsing"
+	"github.com/skycoin/skycoin-cx/t7-cx-command-embedding"
 
 	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
@@ -279,13 +279,13 @@ func chainCallsRead(callsFile hostpath.PathFile) ([]chain.Call, string) {
 // before it parses, with the memory sizes of the spec already set: the
 // default libraries, the batch output mode and the auto executor.
 func chainProgramPrepare() {
-	core.ExecutorMemoryLimitsClamp()
+	programrun.ExecutorMemoryLimitsClamp()
 	embedding.LibrariesPrepare()
 	astbuild.AST = embedding.ProgramNew()
 	astbuild.AST.ProgramLibrariesEnabled = embedding.LibrariesDefault()
 	mode, _ := output.ModeByName("batch")
 	astbuild.AST.ProgramOutputMode = mode
-	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetExecutor = core.ExecutorAuto
+	astbuild.AST.CxIrState.CxIrStateCompileTarget.CompileTargetExecutor = programrun.ExecutorAuto
 }
 
 // chainCompileTargetSet makes the compile of astbuild.AST the same on every

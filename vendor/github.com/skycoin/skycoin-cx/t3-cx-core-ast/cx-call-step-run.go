@@ -2,7 +2,9 @@ package ast
 
 import (
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
+	objmodel "github.com/skycoin/skycoin-cx/t1-cx-core-objmodel"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
+	"github.com/skycoin/skycoin-cx/t2-cx-core-runstate"
 	//"fmt"
 )
 
@@ -104,6 +106,18 @@ func stepDeclarationRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator) error {
 	return nil
 }
 
+// nativeShownRun runs the native callee with the state of the run around it. The
+// opcodes of runstate.CxRunStateOpcodeShown hold every library and registered function.
+func nativeShownRun(prgrm *CXProgram, callee *CXFunction, inputValues []CXValue, outputValues []CXValue) {
+	previous := prgrm.CxRunState.CxRunStateOpcodeBegin(callee.Opcode)
+	if callee.Opcode == opcodetable.OpLibraryCall {
+		libraryCall(prgrm, callee, inputValues, outputValues)
+	} else if !OpcodeDispatch(prgrm, callee.Opcode, inputValues, outputValues) && !extensionCall(prgrm, callee.Opcode, inputValues, outputValues) {
+		RuntimeFaultRaise(prgrm, RuntimeOpcodeUnlinked(callee.Opcode))
+	}
+	prgrm.CxRunState.CxRunStateCodeSet(previous)
+}
+
 func stepNativeRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtomicOperator, callee *CXFunction, inputScratch *[]CXValue, outputScratch *[]CXValue, fp valuetypes.Pointer) error {
 	inputs := cxAtomicOp.InputsGet(prgrm)
 	inputCount := len(inputs)
@@ -194,9 +208,9 @@ func stepNativeRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtomicOpe
 	if prgrm.RuntimeFaultRaised() {
 		return nil
 	}
-	if callee.Opcode == opcodetable.OpLibraryCall {
-		libraryCall(prgrm, callee, inputValues, outputValues)
-	} else if !OpcodeDispatch(prgrm, callee.Opcode, inputValues, outputValues) && !extensionCall(prgrm, callee.Opcode, inputValues, outputValues) {
+	if runstate.CxRunStateOpcodeShown(callee.Opcode) && prgrm.CxRunState.CxRunStateOpcodeWritten(callee.Opcode) {
+		nativeShownRun(prgrm, callee, inputValues, outputValues)
+	} else if !OpcodeDispatch(prgrm, callee.Opcode, inputValues, outputValues) {
 		RuntimeFaultRaise(prgrm, RuntimeOpcodeUnlinked(callee.Opcode))
 	}
 
@@ -211,14 +225,14 @@ func stepNativeRun(prgrm *CXProgram, expr *CXExpression, cxAtomicOp *CXAtomicOpe
 	return nil
 }
 
-func stepCallRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, callee *CXFunction, fp valuetypes.Pointer) error {
+func stepCallRun(prgrm *CXProgram, inputs []CXTypeSignatureIndex, calleeGid CXFunctionGid, callee *CXFunction, fp valuetypes.Pointer) error {
 	//TODO: Is this only called for user defined functions?
 	/*
 	   It was not a native, so we need to create another call
 	   with the current expression's operator
 	*/
 	newFP := prgrm.Stack.Pointer
-	if !callPushCheck(prgrm, callee) {
+	if !CallPushCheck(prgrm, callee) {
 		return nil
 	}
 
@@ -229,7 +243,7 @@ func stepCallRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, callee *CXFunct
 	}
 
 	newCallOperatorInputs := callee.InputsGet(prgrm)
-	for i, inputIdx := range cxAtomicOp.InputsGet(prgrm) {
+	for i, inputIdx := range inputs {
 		// OBJMODEL: state.CXTypeSignatureMng.CXTypeSignatureGet(gid), phase 5 #332.
 		// Now an arena getter, site S0112.
 		input := prgrm.CXTypeSignatureFromArrayGet(inputIdx)
@@ -271,13 +285,13 @@ func stepCallRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, callee *CXFunct
 	if prgrm.RuntimeFaultRaised() {
 		return nil
 	}
-	callPush(prgrm, cxAtomicOp.Callee, callee)
+	callPush(prgrm, calleeGid, callee)
 	return nil
 }
 
-// callPushCheck is false, with a stack overflow raised, when a call of
+// CallPushCheck is false, with a stack overflow raised, when a call of
 // operator does not fit in the call stack or the stack. The caller stays the current call.
-func callPushCheck(prgrm *CXProgram, operator *CXFunction) bool {
+func CallPushCheck(prgrm *CXProgram, operator *CXFunction) bool {
 	if prgrm.CallStackTop+1 >= opcodetable.CallStackFrameCount || prgrm.Stack.Pointer+operator.FrameSizeBytes > prgrm.ProgramStackSizeOf() {
 		RuntimeFaultStackOverflowRaise(prgrm)
 		return false
@@ -286,9 +300,9 @@ func callPushCheck(prgrm *CXProgram, operator *CXFunction) bool {
 }
 
 // callPush makes operator, the function gid names, the current call, with its
-// frame at the stack pointer, after callPushCheck.
+// frame at the stack pointer, after CallPushCheck.
 func callPush(prgrm *CXProgram, gid CXFunctionGid, operator *CXFunction) {
-	if !callPushCheck(prgrm, operator) {
+	if !CallPushCheck(prgrm, operator) {
 		return
 	}
 	prgrm.CallStackTop++
@@ -359,6 +373,8 @@ func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, inputScratch *[]CXVal
 		}
 
 		call.ExpressionIndex++
+	} else if callee.BuiltIn() && callee.Opcode == opcodetable.OpFunctionValueCall {
+		return stepFunctionValueCallRun(prgrm, cxAtomicOp, fp)
 	} else if callee.BuiltIn() {
 		//TODO: SLICES ARE NON ATOMIC
 		err := stepNativeRun(prgrm, expr, cxAtomicOp, callee, inputScratch, outputScratch, fp)
@@ -372,11 +388,47 @@ func (call *CXCall) Call(prgrm *CXProgram, fn *CXFunction, inputScratch *[]CXVal
 		call.ExpressionIndex++
 	} else {
 		//NON-ATOMIC OPERATOR
-		err := stepCallRun(prgrm, cxAtomicOp, callee, fp)
+		err := stepCallRun(prgrm, cxAtomicOp.InputsGet(prgrm), cxAtomicOp.Callee, callee, fp)
 		if err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// stepFunctionValueCallRun runs f(x) for a function value f, the first input
+// of cxAtomicOp, by calling the function whose CXFunctionGid f holds with
+// the other inputs (skycoin-cx#895). The return step writes the results to
+// the outputs of cxAtomicOp as for any call.
+func stepFunctionValueCallRun(prgrm *CXProgram, cxAtomicOp *CXAtomicOperator, fp valuetypes.Pointer) error {
+	inputs := cxAtomicOp.InputsGet(prgrm)
+	valueOffset := FinalOffsetGet(prgrm, fp, nil, prgrm.CXTypeSignatureFromArrayGet(inputs[0]))
+	if prgrm.RuntimeFaultRaised() {
+		return nil
+	}
+	calleeGid := CXFunctionGid(valuetypes.I64Read(prgrm.Memory, valueOffset))
+	callee := FunctionValueTarget(prgrm, calleeGid)
+	if callee == nil {
+		RuntimeFaultRaise(prgrm, RuntimeFunctionValueNil{})
+		return nil
+	}
+	return stepCallRun(prgrm, inputs[1:], calleeGid, callee, fp)
+}
+
+// FunctionValueTarget returns the CX function a function value holding gid
+// calls, or nil for 0 or a gid that names no CX function.
+func FunctionValueTarget(prgrm *CXProgram, gid CXFunctionGid) *CXFunction {
+	functionArena := &prgrm.CxIrState.CXFunctionMng
+	index := objmodel.GidIndex(int64(gid))
+	// The test of CXFunctionGet, which reports a failure instead.
+	if gid == CXFunctionGidNil || objmodel.GidTypeTag(int64(gid)) != CXFunctionGidTypeTag || uint64(index) >= uint64(len(functionArena.CXFunctionMngLive)) ||
+		!functionArena.CXFunctionMngLive[index] || functionArena.CXFunctionMngGenerations[index] != objmodel.GidGeneration(int64(gid)) {
+		return nil
+	}
+	target := functionArena.CXFunctionMngSlot(index)
+	if target.BuiltIn() {
+		return nil
+	}
+	return target
 }

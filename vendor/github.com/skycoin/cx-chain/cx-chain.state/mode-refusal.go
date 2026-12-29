@@ -8,7 +8,9 @@ import (
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
+	hostabilive "github.com/skycoin/skycoin-cx/t2-cx-host-hostabilive"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
+	core "github.com/skycoin/skycoin-cx/t5-cx-library-core"
 )
 
 // modeOperationsHostDependent names the opcodes outside the libraries whose
@@ -74,7 +76,9 @@ func modeLibrariesClear(prgrm *ast.CXProgram) {
 // with the hash of the state a step starts from, so every node draws the
 // same numbers and the next step draws others.
 func modeRandomSeed(prgrm *ast.CXProgram, previousHash [sha256.Size]byte) {
-	prgrm.ProgramRandomSource = rand.NewChaCha8(previousHash)
+	prgrm.ProgramRandomSeeded = true
+	prgrm.ProgramHostAbiHost = hostabilive.LiveHostMake(nil, rand.NewChaCha8(previousHash).Uint64)
+	core.HostAbiRunStart(prgrm)
 }
 
 // modeFloatRefusal returns a refusal naming the first f32 or f64 that prgrm

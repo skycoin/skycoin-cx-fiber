@@ -3,17 +3,11 @@
 package osopcodes
 
 import (
-	"os"
-
-	"github.com/skycoin/skycoin-cx/t0-cx-library-terminal"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 )
 
+// OpOsExit is os.Exit. It ends the run and never the process.
 func OpOsExit(prgrm *ast.CXProgram, inputs []ast.CXValue, outputs []ast.CXValue) {
-	exitCode := inputs[0].I32Get(prgrm)
-	terminal.ScreenRawSet(false)
-	if prgrm.ProgramExitHalt(exitCode) {
-		return
-	}
-	os.Exit(int(exitCode))
+	prgrm.ProgramTerminal.ScreenRawSet(false)
+	prgrm.ProgramExitHalt(inputs[0].I32Get(prgrm))
 }

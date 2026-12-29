@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: build test vet lint test-386 test-wasm check help
+.PHONY: build test vet lint test-386 test-wasm test-examples check help
 
 EXE :=
 ifeq ($(OS),Windows_NT)
@@ -30,7 +30,10 @@ test-wasm: build ## Replay the logs of the native cx-chain with cx-chain.wasm un
 	GOOS=js GOARCH=wasm go build -o ./bin/cx-chain.wasm .
 	./check-chain-wasm.sh ./bin/cx-chain ./bin/cx-chain.wasm
 
-check: vet test test-386 test-wasm ## vet, the tests and the 386 and wasm checks
+test-examples: build ## Publish every example of README.md, those of the pinned skycoin-cx included, and replay it (check-chain-examples.sh)
+	./check-chain-examples.sh ./bin/cx-chain
+
+check: vet test test-386 test-wasm test-examples ## vet, the tests, the 386 and wasm checks and the examples
 
 help:
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-10s %s\n", $$1, $$2}'

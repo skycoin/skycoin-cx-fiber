@@ -1,15 +1,18 @@
 //go:build !nocxos && (!cxcore || cxcorelibraryfile)
 
+// VIOLATION HOST-090: F, the executor makes and runs commands of the old layer.
+// cx-host-abi.file_bytes-read replaces it.
+
 package vm
 
 import (
 	"encoding/binary"
 
+	hostcommand "github.com/skycoin/skycoin-cx/t0-cx-core-hostcommand"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	sandbox "github.com/skycoin/skycoin-cx/t0-cx-library-driver/t1-cx-runtime-sandbox"
-	hostcommand "github.com/skycoin/skycoin-cx/t0-cx-runtime-hostcommand"
+	sandbox "github.com/skycoin/skycoin-cx/t0-cx-library-driver/t1-cx-core-sandbox"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
-	fileprovider "github.com/skycoin/skycoin-cx/t2-cx-runtime-fileprovider"
+	fileprovider "github.com/skycoin/skycoin-cx/t2-cx-core-fileprovider"
 	"github.com/skycoin/skycoin-cx/t2-cx-runtime-ir"
 )
 
@@ -24,6 +27,10 @@ func machineHostProviderDefault() hostcommand.Provider {
 // nocxos or a core without cxcorelibraryfile leaves this file out, see
 // file-opcode-run_nocxos.go.
 func (machine *Machine) fileOpcodeRun(op ir.Opcode, memory []byte, offset uint32) Stop {
+	if machine.fileLogOutputFlushNeeded() {
+		machine.machineResumePc = machine.MachinePc
+		return StopOutputFlush
+	}
 	command := &machine.machineCommand
 	commandResult := &machine.machineCommandResult
 	pointer := machinePointerSizeBytes
@@ -123,6 +130,13 @@ func (machine *Machine) fileOpcodeRun(op ir.Opcode, memory []byte, offset uint32
 	return stopSlow
 }
 
+// fileLogOutputFlushNeeded reports whether vm holds output that must be written
+// before a file command, as the file log writes to the host directly.
+func (machine *Machine) fileLogOutputFlushNeeded() bool {
+	fileLog := machine.machineFileLog()
+	return len(machine.MachineOutput) > 0 && fileLog != nil && fileLog.FileLogWriter != nil
+}
+
 // filePath cleans the path in the str at offset into machinePath, as
 // osFilePathRead of the old loop does. A path the sandbox refuses is not
 // cleaned and issues no command.
@@ -134,7 +148,7 @@ func (machine *Machine) filePath(memory []byte, offset uint32) ([]byte, bool, St
 	if machine.machinePath == nil {
 		machine.machinePath = make([]byte, 0, sandbox.PathLengthMaximum)
 	}
-	path, fileError := sandbox.PathClean(machine.machinePath[:0], text)
+	path, fileError := sandbox.PathCleanLogged(machine.machinePath[:0], text, machine.machineFileLog())
 	if fileError != nil {
 		return nil, false, stopSlow
 	}

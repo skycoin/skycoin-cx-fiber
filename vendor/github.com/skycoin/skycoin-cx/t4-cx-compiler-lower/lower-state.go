@@ -23,6 +23,7 @@ type state struct {
 	statePrintfCode           int
 	statePrintLineCode        int
 	stateLengthCode           int
+	stateTimeSleepCode        int
 	stateSprintfCode          int
 	stateStrConcatenationCode int
 	stateStrSubstringCode     int
@@ -37,21 +38,28 @@ type state struct {
 	stateLocalNames           map[ir.ImageNameText]uint32
 	stateReadOnly             []ir.Span
 	// stateReflectTable is the address of the type table of the reflect
-	// library in the data segment and stateReflectTypes the type number of
-	// each reflect.CxTypeOfValueGet input (decision D150).
+	// library, see reflectTablePlace, and stateReflectTypes the type number
+	// of each reflect.CxTypeOfValueGet input (decision D150).
 	stateReflectTable uint32
 	stateReflectTypes map[ast.CXTypeSignatureIndex]int32
 	// stateHeapSizeBytes is the heap the scratch starts after, 0 until a function
 	// uses the heap. stateHeapUsed is set when one does.
 	stateHeapSizeBytes uint32
 	stateHeapUsed      bool
+	// stateOldLoopOperatorsAllowed lowers an operator outside the subset that
+	// oldLoopOperatorRunnable accepts to OpcodeOldLoopOperatorRun, for a run in
+	// this process. stateAtomicOperatorIndex is the operator being lowered and
+	// stateExpressionIndex its expression in the function.
+	stateOldLoopOperatorsAllowed bool
+	stateAtomicOperatorIndex     int
+	stateExpressionIndex         int
 }
 
 // function lowers fn into stateImage.ImageFuncs[functionIndex].
 func (s *state) function(functionIndex uint32, fn *ast.CXFunction) (Failure, bool) {
 	s.stateLocals = s.stateLocals[:0]
 	failure := Failure{FailureFunction: functionIndex}
-	lowered := ir.Func{FuncFrameSizeBytes: pointerToUint32(fn.FrameSizeBytes)}
+	lowered := ir.Func{FuncFrameSizeBytes: pointerToUint32(s.stateProgram, fn.FrameSizeBytes)}
 	s.stateFrameSizeBytes = lowered.FuncFrameSizeBytes
 
 	var reason ReasonCode
@@ -72,7 +80,7 @@ func (s *state) function(functionIndex uint32, fn *ast.CXFunction) (Failure, boo
 
 	lineCount := fn.ExpressionCount
 	if lineCount < 0 || lineCount > len(fn.Expressions) {
-		assert.InvariantTrue(false, assert.ViolationText("lower: ExpressionCount outside the expressions of "+s.stateProgram.CXProgramNameText(fn.NameGid)))
+		assert.RunInvariantTrue(&s.stateProgram.CxIrState.CxIrStateRunInvariant, false, assert.ViolationText("lower: ExpressionCount outside the expressions of "+s.stateProgram.CXProgramNameText(fn.NameGid)))
 	}
 	expressionPc := make([]uint32, lineCount+1)
 	var code []ir.Instr
@@ -88,7 +96,7 @@ func (s *state) function(functionIndex uint32, fn *ast.CXFunction) (Failure, boo
 		switch expr.Type {
 		case ast.CXOperationTypeLine:
 			cxLine, err := s.stateProgram.CXLineGet(expr.Index)
-			assert.InvariantTrue(err == nil, "lower: CX_LINE index out of range")
+			assert.RunInvariantTrue(&s.stateProgram.CxIrState.CxIrStateRunInvariant, err == nil, "lower: CX_LINE index out of range")
 			lines = append(lines, ir.Line{
 				LinePc:          uint32(len(code)),
 				LineFile:        s.file(cxLine.FileName),
@@ -102,15 +110,18 @@ func (s *state) function(functionIndex uint32, fn *ast.CXFunction) (Failure, boo
 		}
 
 		cxAtomicOp, err := s.stateProgram.CXAtomicOpGet(expr.Index)
-		assert.InvariantTrue(err == nil, "lower: atomic operator index out of range")
+		assert.RunInvariantTrue(&s.stateProgram.CxIrState.CxIrStateRunInvariant, err == nil, "lower: atomic operator index out of range")
 		operator := s.stateProgram.CxIrState.CxIrStateFunctionGetOrNil(cxAtomicOp.Callee)
 
 		switch {
 		case operator == nil:
 			code, reason = s.declaration(code, cxAtomicOp)
+		case operator.BuiltIn() && operator.Opcode == opcodetable.OpFunctionValueCall:
+			code, reason = s.functionValueCall(code, cxAtomicOp, operator)
 		case operator.BuiltIn():
 			var fixup jumpFixup
 			var jump bool
+			s.stateAtomicOperatorIndex, s.stateExpressionIndex = expr.Index, line
 			code, fixup, jump, reason, failure.FailureOpcode = s.builtIn(code, line, cxAtomicOp, operator)
 			if jump {
 				fixups = append(fixups, fixup)
@@ -132,9 +143,9 @@ func (s *state) function(functionIndex uint32, fn *ast.CXFunction) (Failure, boo
 
 	for _, fixup := range fixups {
 		in := &code[fixup.jumpFixupPc]
-		in.InstrM = expressionPc[jumpTarget(fixup.jumpFixupTrue, lineCount)]
+		in.InstrM = expressionPc[jumpTarget(s.stateProgram, fixup.jumpFixupTrue, lineCount)]
 		if fixup.jumpFixupConditional {
-			in.InstrN = expressionPc[jumpTarget(fixup.jumpFixupFalse, lineCount)]
+			in.InstrN = expressionPc[jumpTarget(s.stateProgram, fixup.jumpFixupFalse, lineCount)]
 		}
 	}
 
@@ -174,17 +185,17 @@ func (s *state) declaration(code []ir.Instr, cxAtomicOp *ast.CXAtomicOperator) (
 		}
 		s.stateHeapUsed = true
 		return append(code,
-			ir.Instr{InstrOpcode: ir.OpcodeHeapEscapedAllocate, InstrMode: ir.InstrModeFrameA, InstrA: pointerToUint32(ast.OffsetEscapedSlot(offset)), InstrN: pointerToUint32(objectSizeBytes)},
+			ir.Instr{InstrOpcode: ir.OpcodeHeapEscapedAllocate, InstrMode: ir.InstrModeFrameA, InstrA: pointerToUint32(s.stateProgram, ast.OffsetEscapedSlot(offset)), InstrN: pointerToUint32(s.stateProgram, objectSizeBytes)},
 			ir.Instr{InstrOpcode: ir.OpcodeHeapCollect}), ReasonNone
 	}
-	sizeBytes := pointerToUint32(signature.SizeGet(s.stateProgram, false))
+	sizeBytes := pointerToUint32(s.stateProgram, signature.SizeGet(s.stateProgram, false))
 	if uint64(offset)+uint64(sizeBytes) <= uint64(s.stateFrameSizeBytes) {
-		s.localAdd(outputs[0], pointerToUint32(offset), sizeBytes)
+		s.localAdd(outputs[0], pointerToUint32(s.stateProgram, offset), sizeBytes)
 	}
 	return append(code, ir.Instr{
 		InstrOpcode: ir.OpcodeZero,
 		InstrMode:   ir.InstrModeFrameA,
-		InstrA:      pointerToUint32(offset),
+		InstrA:      pointerToUint32(s.stateProgram, offset),
 		InstrN:      sizeBytes,
 	}), ReasonNone
 }
@@ -215,7 +226,7 @@ func (s *state) builtIn(code []ir.Instr, line int, cxAtomicOp *ast.CXAtomicOpera
 		}
 		pc := uint32(len(code))
 		in := ir.Instr{InstrOpcode: ir.OpcodeJumpIf}
-		operandSet(&in, 0, condition)
+		operandSet(s.stateProgram, &in, 0, condition)
 		fixup := jumpFixup{
 			jumpFixupPc:          pc,
 			jumpFixupTrue:        line + cxAtomicOp.ThenDelta + 1,
@@ -242,7 +253,7 @@ func (s *state) builtIn(code []ir.Instr, line int, cxAtomicOp *ast.CXAtomicOpera
 			return code, noFixup, false, reason, 0
 		}
 		in := ir.Instr{InstrOpcode: ir.OpcodePrintStr, InstrN: uint32(ir.PrintStrModeLine)}
-		operandSet(&in, 0, textOperand)
+		operandSet(s.stateProgram, &in, 0, textOperand)
 		return append(code, in), noFixup, false, ReasonNone, 0
 	case opcodetable.OpcodeOutputFlush:
 		return append(code, ir.Instr{InstrOpcode: ir.OpcodeOutputFlush}), noFixup, false, ReasonNone, 0
@@ -282,6 +293,19 @@ func (s *state) builtIn(code []ir.Instr, line int, cxAtomicOp *ast.CXAtomicOpera
 		code, reason := s.libraryCall(code, cxAtomicOp, operator, ir.Instr{InstrOpcode: ir.OpcodeOsprocRun})
 		return code, noFixup, false, reason, 0
 	}
+	if s.oldLoopOperatorRunnable(opcode) {
+		if opcodetable.OpcodeLibraryOf(opcode) == opcodetable.LibraryCodeRandom {
+			if lowered, direct := s.randomNumber(code, opcode, inputs, outputs); direct {
+				return lowered, noFixup, false, ReasonNone, 0
+			}
+		}
+		if opcode == s.stateTimeSleepCode {
+			if lowered, direct := s.timeSleep(code, inputs); direct {
+				return lowered, noFixup, false, ReasonNone, 0
+			}
+		}
+		return s.oldLoopOperatorRun(code), noFixup, false, ReasonNone, 0
+	}
 	if function := ast.ExtensionFunctionOf(opcode); function != nil {
 		// A registered function runs on vm only through its vm form.
 		if function.ExtensionFunctionVmRun == nil {
@@ -291,6 +315,10 @@ func (s *state) builtIn(code []ir.Instr, line int, cxAtomicOp *ast.CXAtomicOpera
 		return code, noFixup, false, reason, 0
 	}
 	if libraryOpcode := libraryOpcodeOf(opcode); libraryOpcode != ir.OpcodeInvalid {
+		if hostAbiCommandFixedSize(libraryOpcode) {
+			code, reason := s.hostAbiCommand(code, cxAtomicOp, operator, libraryOpcode)
+			return code, noFixup, false, reason, 0
+		}
 		call, reason := s.reflectCall(ir.Instr{InstrOpcode: libraryOpcode}, inputs)
 		if reason != ReasonNone {
 			return code, noFixup, false, reason, 0
@@ -317,7 +345,7 @@ func (s *state) builtIn(code []ir.Instr, line int, cxAtomicOp *ast.CXAtomicOpera
 		if reason != ReasonNone {
 			return code, noFixup, false, reason, 0
 		}
-		operandSet(&in, i, lowered)
+		operandSet(s.stateProgram, &in, i, lowered)
 	}
 	var store pendingStore
 	if len(outputs) == 1 {
@@ -327,7 +355,7 @@ func (s *state) builtIn(code []ir.Instr, line int, cxAtomicOp *ast.CXAtomicOpera
 		if reason != ReasonNone {
 			return code, noFixup, false, reason, 0
 		}
-		operandSet(&in, 2, lowered)
+		operandSet(s.stateProgram, &in, 2, lowered)
 	}
 	code = append(code, in)
 	return writeEnd(code, store), noFixup, false, ReasonNone, 0
@@ -377,7 +405,7 @@ func (s *state) identity(code []ir.Instr, inputs []ast.CXTypeSignatureIndex, out
 		if reason != ReasonNone {
 			return code, reason
 		}
-		operandSet(&in, 2, destination)
+		operandSet(s.stateProgram, &in, 2, destination)
 		return writeEnd(append(code, in), store), ReasonNone
 	}
 	code, sourceOperand, reason := s.placeRead(code, source)
@@ -389,8 +417,8 @@ func (s *state) identity(code []ir.Instr, inputs []ast.CXTypeSignatureIndex, out
 		return code, reason
 	}
 	in := ir.Instr{InstrOpcode: ir.OpcodeMove, InstrN: sourceOperand.operandSizeBytes}
-	operandSet(&in, 0, sourceOperand)
-	operandSet(&in, 2, destination)
+	operandSet(s.stateProgram, &in, 0, sourceOperand)
+	operandSet(s.stateProgram, &in, 2, destination)
 	return writeEnd(append(code, in), store), ReasonNone
 }
 
@@ -410,7 +438,7 @@ func (s *state) addressOf(code []ir.Instr, p place, pointer bool) ([]ir.Instr, i
 		return code, ir.Instr{}, reason
 	}
 	in := ir.Instr{InstrOpcode: ir.OpcodeAddressOf}
-	operandSet(&in, 0, lowered)
+	operandSet(s.stateProgram, &in, 0, lowered)
 	return code, in, ReasonNone
 }
 
@@ -444,7 +472,7 @@ func (s *state) test(code []ir.Instr, inputs []ast.CXTypeSignatureIndex) ([]ir.I
 		if reason != ReasonNone {
 			return code, reason
 		}
-		operandSet(&in, i, lowered)
+		operandSet(s.stateProgram, &in, i, lowered)
 		switch i {
 		case 0:
 			in.InstrN = lowered.operandSizeBytes
@@ -469,40 +497,16 @@ func (s *state) call(code []ir.Instr, cxAtomicOp *ast.CXAtomicOperator, callee *
 		return code, ReasonOperandCount
 	}
 
-	calleeFrameSizeBytes := pointerToUint32(callee.FrameSizeBytes)
+	calleeFrameSizeBytes := pointerToUint32(s.stateProgram, callee.FrameSizeBytes)
 	code = append(code, ir.Instr{InstrOpcode: ir.OpcodeCallFrame, InstrN: calleeFrameSizeBytes})
 	for i, signatureIndex := range inputs {
 		destination, reason := s.slot(calleeInputs[i], calleeFrameSizeBytes)
 		if reason != ReasonNone {
 			return code, ReasonCalleeLayout
 		}
-		signature := prgrm.CXTypeSignatureFromArrayGet(signatureIndex)
-		byReference := signature.PassBy == opcodetable.PassByReference
-		if signature.Type == ast.TypeCXArgumentDeprecate {
-			byReference = byReference || prgrm.CXArgFromArrayGet(ast.CXArgumentIndex(signature.Meta)).PassBy == opcodetable.PassByReference
-		}
-		var source place
-		if code, source, reason = s.placeOf(code, signatureIndex); reason != ReasonNone {
+		if code, reason = s.callArgument(code, signatureIndex, destination); reason != ReasonNone {
 			return code, reason
 		}
-		var sourceOperand operand
-		if byReference {
-			if signature.InnerReference(prgrm) {
-				return code, ReasonOperandByReference
-			}
-			var in ir.Instr
-			if code, in, reason = s.addressOf(code, source, true); reason != ReasonNone {
-				return code, reason
-			}
-			sourceOperand = operand{operandOffset: s.scratch(machinePointerSizeBytes), operandSizeBytes: machinePointerSizeBytes}
-			operandSet(&in, 2, sourceOperand)
-			code = append(code, in)
-		} else if code, sourceOperand, reason = s.placeRead(code, source); reason != ReasonNone {
-			return code, reason
-		}
-		in := ir.Instr{InstrOpcode: ir.OpcodeCallArg, InstrC: destination.SlotOffset, InstrN: sourceOperand.operandSizeBytes}
-		operandSet(&in, 0, sourceOperand)
-		code = append(code, in)
 	}
 
 	code = append(code, ir.Instr{InstrOpcode: ir.OpcodeCall, InstrM: ast.CXFunctionGidSlot(cxAtomicOp.Callee)})
@@ -518,6 +522,40 @@ func (s *state) call(code []ir.Instr, cxAtomicOp *ast.CXAtomicOperator, callee *
 		sources = append(sources, source)
 	}
 	return s.callResults(code, outputs, sources)
+}
+
+// callArgument copies the input signatureIndex of a call, or its address
+// when it is passed by reference, to destination in the frame at sp.
+func (s *state) callArgument(code []ir.Instr, signatureIndex ast.CXTypeSignatureIndex, destination ir.Slot) ([]ir.Instr, ReasonCode) {
+	prgrm := s.stateProgram
+	signature := prgrm.CXTypeSignatureFromArrayGet(signatureIndex)
+	byReference := signature.PassBy == opcodetable.PassByReference
+	if signature.Type == ast.TypeCXArgumentDeprecate {
+		byReference = byReference || prgrm.CXArgFromArrayGet(ast.CXArgumentIndex(signature.Meta)).PassBy == opcodetable.PassByReference
+	}
+	var source place
+	var reason ReasonCode
+	if code, source, reason = s.placeOf(code, signatureIndex); reason != ReasonNone {
+		return code, reason
+	}
+	var sourceOperand operand
+	if byReference {
+		if signature.InnerReference(prgrm) {
+			return code, ReasonOperandByReference
+		}
+		var in ir.Instr
+		if code, in, reason = s.addressOf(code, source, true); reason != ReasonNone {
+			return code, reason
+		}
+		sourceOperand = operand{operandOffset: s.scratch(machinePointerSizeBytes), operandSizeBytes: machinePointerSizeBytes}
+		operandSet(s.stateProgram, &in, 2, sourceOperand)
+		code = append(code, in)
+	} else if code, sourceOperand, reason = s.placeRead(code, source); reason != ReasonNone {
+		return code, reason
+	}
+	in := ir.Instr{InstrOpcode: ir.OpcodeCallArg, InstrC: destination.SlotOffset, InstrN: sourceOperand.operandSizeBytes}
+	operandSet(s.stateProgram, &in, 0, sourceOperand)
+	return append(code, in), ReasonNone
 }
 
 // callResults copies the outputs of the call that just returned, from the
@@ -537,12 +575,12 @@ func (s *state) callResults(code []ir.Instr, outputs []ast.CXTypeSignatureIndex,
 			if reason != ReasonNone {
 				return code, reason
 			}
-			operandSet(&in, 2, lowered)
+			operandSet(s.stateProgram, &in, 2, lowered)
 			code = append(code, in)
 			continue
 		}
 		scratchOperand := operand{operandOffset: s.scratch(source.SlotSizeBytes), operandSizeBytes: source.SlotSizeBytes}
-		operandSet(&in, 2, scratchOperand)
+		operandSet(s.stateProgram, &in, 2, scratchOperand)
 		code = append(code, in)
 		code = append(code, tail...)
 		code = append(code, ir.Instr{
@@ -640,7 +678,7 @@ func (s *state) writeBegin(code []ir.Instr, signatureIndex ast.CXTypeSignatureIn
 // scratch reserves sizeBytes bytes of scratch for the current expression and
 // returns their absolute address.
 func (s *state) scratch(sizeBytes uint32) uint32 {
-	address := s.stateDataEnd + s.stateHeapSizeBytes + s.stateScratchUsed
+	address := s.stateDataEnd + s.stateHeapSizeBytes + uint32(len(s.stateImage.ImageTypeTable)) + s.stateScratchUsed
 	s.stateScratchUsed += sizeBytes
 	if s.stateScratchUsed > s.stateImage.ImageScratchSizeBytes {
 		s.stateImage.ImageScratchSizeBytes = s.stateScratchUsed
@@ -679,7 +717,7 @@ func (s *state) placeOf(code []ir.Instr, signatureIndex ast.CXTypeSignatureIndex
 func (s *state) placeOfSignature(code []ir.Instr, signatureIndex ast.CXTypeSignatureIndex) ([]ir.Instr, place, ReasonCode) {
 	prgrm := s.stateProgram
 	signature := prgrm.CXTypeSignatureFromArrayGet(signatureIndex)
-	sizeBytes := pointerToUint32(signature.SizeGet(prgrm, false))
+	sizeBytes := pointerToUint32(s.stateProgram, signature.SizeGet(prgrm, false))
 	var p place
 	var reason ReasonCode
 	switch signature.Type {
@@ -703,13 +741,13 @@ func (s *state) placeOfSignature(code []ir.Instr, signatureIndex ast.CXTypeSigna
 			}
 		}
 		details := prgrm.CXTypeSignatureArrayFromArrayGet(signature.Meta)
-		elementSizeBytes := pointerToUint32(valuetypes.Code(details.Meta).Size())
+		elementSizeBytes := pointerToUint32(s.stateProgram, valuetypes.Code(details.Meta).Size())
 		for i, indexSignature := range details.Indexes {
 			if i >= len(details.Lengths) {
 				return code, p, ReasonOperandIndexed
 			}
-			stride := pointerToUint32(valuetypes.TotalLength(details.Lengths[i+1:])) * elementSizeBytes
-			if code, reason = s.placeIndex(code, &p, indexSignature, stride, pointerToUint32(details.Lengths[i])); reason != ReasonNone {
+			stride := pointerToUint32(s.stateProgram, valuetypes.TotalLength(details.Lengths[i+1:])) * elementSizeBytes
+			if code, reason = s.placeIndex(code, &p, indexSignature, stride, pointerToUint32(s.stateProgram, details.Lengths[i])); reason != ReasonNone {
 				return code, p, reason
 			}
 		}
@@ -730,7 +768,7 @@ func (s *state) placeOfSignature(code []ir.Instr, signatureIndex ast.CXTypeSigna
 		}
 		// The elements of an outer slice are pointers to the inner slices,
 		// as finalOffsetSliceIndexes reads them.
-		elementSizeBytes := pointerToUint32(valuetypes.Code(details.Meta).Size())
+		elementSizeBytes := pointerToUint32(s.stateProgram, valuetypes.Code(details.Meta).Size())
 		for i, indexSignature := range details.Indexes {
 			stride := elementSizeBytes
 			if i+1 < len(details.Lengths) {
@@ -752,7 +790,7 @@ func (s *state) placeOfSignature(code []ir.Instr, signatureIndex ast.CXTypeSigna
 		}
 		for _, fieldIndex := range prgrm.CXTypeSignatureStructFromArrayGet(signature.Meta).Fields {
 			field := prgrm.CXArgFromArrayGet(fieldIndex)
-			placeAdd(&p, pointerToUint32(field.Offset))
+			placeAdd(&p, pointerToUint32(s.stateProgram, field.Offset))
 			if code, reason = s.placeDereferences(code, &p, field); reason != ReasonNone {
 				return code, p, reason
 			}
@@ -768,7 +806,7 @@ func (s *state) placeOfSignature(code []ir.Instr, signatureIndex ast.CXTypeSigna
 		}
 		for _, fieldIndex := range arg.Fields {
 			field := prgrm.CXArgFromArrayGet(fieldIndex)
-			placeAdd(&p, pointerToUint32(field.Offset))
+			placeAdd(&p, pointerToUint32(s.stateProgram, field.Offset))
 			if code, reason = s.placeDereferences(code, &p, field); reason != ReasonNone {
 				return code, p, reason
 			}
@@ -784,11 +822,11 @@ func (s *state) placeOfSignature(code []ir.Instr, signatureIndex ast.CXTypeSigna
 func (s *state) placeBase(code []ir.Instr, offset valuetypes.Pointer, sizeBytes uint32) ([]ir.Instr, place, ReasonCode) {
 	if ast.OffsetEscaped(offset) {
 		s.stateHeapUsed = true
-		p := place{placeOffset: pointerToUint32(ast.OffsetEscapedSlot(offset)), placeFrame: true, placeSizeBytes: sizeBytes}
+		p := place{placeOffset: pointerToUint32(s.stateProgram, ast.OffsetEscapedSlot(offset)), placeFrame: true, placeSizeBytes: sizeBytes}
 		code, reason := s.placeDeref(code, &p)
 		return code, p, reason
 	}
-	base := pointerToUint32(offset)
+	base := pointerToUint32(s.stateProgram, offset)
 	return code, place{placeOffset: base, placeFrame: base < s.stateStackSizeBytes, placeSizeBytes: sizeBytes}, ReasonNone
 }
 
@@ -812,7 +850,7 @@ func (s *state) placeSliceIndex(code []ir.Instr, p *place, indexSignature ast.CX
 		return code, reason
 	}
 	in := ir.Instr{InstrN: stride}
-	operandSet(&in, 1, index)
+	operandSet(s.stateProgram, &in, 1, index)
 	if p.placeComputed {
 		in.InstrOpcode = ir.OpcodeAddressSliceIndex
 		in.InstrA = p.placeOffset
@@ -824,7 +862,7 @@ func (s *state) placeSliceIndex(code []ir.Instr, p *place, indexSignature ast.CX
 			return code, reason
 		}
 		in.InstrOpcode = ir.OpcodeAddressSliceIndexStatic
-		operandSet(&in, 0, slot)
+		operandSet(s.stateProgram, &in, 0, slot)
 		in.InstrC = s.scratch(4)
 	}
 	*p = place{placeOffset: in.InstrC, placeComputed: true, placeSizeBytes: p.placeSizeBytes}
@@ -848,7 +886,7 @@ func (s *state) placeDereferences(code []ir.Instr, p *place, arg *ast.CXArgument
 		if s.sliceFieldIndexed(arg, operations[i:], indexCount) {
 			// The slice of a field: DereferenceArrayCalculate indexes it unchecked, then
 			// calculateDereferencesCompute moves into the slice object and checks it.
-			stride := pointerToUint32(ast.DerefSizeGet(s.stateProgram, arg, indexCount, true, true))
+			stride := pointerToUint32(s.stateProgram, ast.DerefSizeGet(s.stateProgram, arg, indexCount, true, true))
 			if code, reason = s.placeSliceIndex(code, p, arg.Indexes[indexCount], stride); reason != ReasonNone {
 				return code, reason
 			}
@@ -862,7 +900,7 @@ func (s *state) placeDereferences(code []ir.Instr, p *place, arg *ast.CXArgument
 			if indexCount >= len(arg.Indexes) {
 				return code, ReasonOperandIndexed
 			}
-			stride := pointerToUint32(ast.DerefSizeGet(s.stateProgram, arg, indexCount, derefPointer, false))
+			stride := pointerToUint32(s.stateProgram, ast.DerefSizeGet(s.stateProgram, arg, indexCount, derefPointer, false))
 			derefPointer = false
 			if code, reason = s.placeSliceIndex(code, p, arg.Indexes[indexCount], stride); reason != ReasonNone {
 				return code, reason
@@ -888,9 +926,9 @@ func (s *state) placeDereferences(code []ir.Instr, p *place, arg *ast.CXArgument
 				}
 				elements *= elementCount
 			}
-			stride := pointerToUint32(elements * elementSizeBytes)
+			stride := pointerToUint32(s.stateProgram, elements*elementSizeBytes)
 			derefPointer = false
-			if code, reason = s.placeIndex(code, p, arg.Indexes[indexCount], stride, pointerToUint32(arg.Lengths[indexCount])); reason != ReasonNone {
+			if code, reason = s.placeIndex(code, p, arg.Indexes[indexCount], stride, pointerToUint32(s.stateProgram, arg.Lengths[indexCount])); reason != ReasonNone {
 				return code, reason
 			}
 			indexCount++
@@ -927,7 +965,7 @@ func (s *state) placeIndex(code []ir.Instr, p *place, indexSignature ast.CXTypeS
 		return code, reason
 	}
 	in := ir.Instr{InstrN: stride, InstrAux: elementCount}
-	operandSet(&in, 1, index)
+	operandSet(s.stateProgram, &in, 1, index)
 	if p.placeComputed {
 		in.InstrOpcode = ir.OpcodeAddressIndex
 		in.InstrA = p.placeOffset
@@ -939,7 +977,7 @@ func (s *state) placeIndex(code []ir.Instr, p *place, indexSignature ast.CXTypeS
 			return code, reason
 		}
 		in.InstrOpcode = ir.OpcodeAddressIndexStatic
-		operandSet(&in, 0, base)
+		operandSet(s.stateProgram, &in, 0, base)
 		in.InstrC = s.scratch(4)
 	}
 	*p = place{placeOffset: in.InstrC, placeComputed: true, placeSizeBytes: p.placeSizeBytes}
@@ -957,7 +995,7 @@ func (s *state) placeDeref(code []ir.Instr, p *place) ([]ir.Instr, ReasonCode) {
 			return code, reason
 		}
 		in = ir.Instr{InstrOpcode: ir.OpcodeAddressDerefStatic, InstrC: s.scratch(4)}
-		operandSet(&in, 0, pointer)
+		operandSet(s.stateProgram, &in, 0, pointer)
 	}
 	*p = place{placeOffset: in.InstrC, placeComputed: true, placeSizeBytes: p.placeSizeBytes}
 	return append(code, in), ReasonNone
@@ -995,15 +1033,15 @@ func (s *state) libraryBuffer(code []ir.Instr, signatureIndex ast.CXTypeSignatur
 		return code, reason
 	}
 	addressSlot := operand{operandOffset: s.scratch(machinePointerSizeBytes), operandSizeBytes: machinePointerSizeBytes}
-	operandSet(&address, 2, addressSlot)
+	operandSet(s.stateProgram, &address, 2, addressSlot)
 	// OpcodeAddressOf of an absolute A writes A itself, here the size.
 	sizeSlot := operand{operandOffset: s.scratch(machinePointerSizeBytes), operandSizeBytes: machinePointerSizeBytes}
 	sizeInstr := ir.Instr{InstrOpcode: ir.OpcodeAddressOf, InstrA: p.placeSizeBytes}
-	operandSet(&sizeInstr, 2, sizeSlot)
+	operandSet(s.stateProgram, &sizeInstr, 2, sizeSlot)
 	addressArg := ir.Instr{InstrOpcode: ir.OpcodeCallArg, InstrC: offset, InstrN: machinePointerSizeBytes}
-	operandSet(&addressArg, 0, addressSlot)
+	operandSet(s.stateProgram, &addressArg, 0, addressSlot)
 	sizeArg := ir.Instr{InstrOpcode: ir.OpcodeCallArg, InstrC: offset + machinePointerSizeBytes, InstrN: machinePointerSizeBytes}
-	operandSet(&sizeArg, 0, sizeSlot)
+	operandSet(s.stateProgram, &sizeArg, 0, sizeSlot)
 	return append(code, address, sizeInstr, addressArg, sizeArg), ReasonNone
 }
 
@@ -1071,7 +1109,7 @@ func (s *state) libraryCall(code []ir.Instr, cxAtomicOp *ast.CXAtomicOperator, c
 			return code, ReasonOperandCount
 		}
 		in := ir.Instr{InstrOpcode: ir.OpcodeCallArg, InstrC: inputSlots[i].SlotOffset, InstrN: inputOperand.operandSizeBytes}
-		operandSet(&in, 0, inputOperand)
+		operandSet(s.stateProgram, &in, 0, inputOperand)
 		code = append(code, in)
 	}
 	if call.InstrOpcode == ir.OpcodeFileReadAllText && len(outputs) > 0 {
@@ -1081,7 +1119,7 @@ func (s *state) libraryCall(code []ir.Instr, cxAtomicOp *ast.CXAtomicOperator, c
 			return code, reason
 		}
 		in := ir.Instr{InstrOpcode: ir.OpcodeCallArg, InstrC: outputSlots[0].SlotOffset, InstrN: outputOperand.operandSizeBytes}
-		operandSet(&in, 0, outputOperand)
+		operandSet(s.stateProgram, &in, 0, outputOperand)
 		code = append(code, in)
 	}
 	code = append(code, call)

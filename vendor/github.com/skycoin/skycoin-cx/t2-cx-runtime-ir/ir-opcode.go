@@ -193,6 +193,8 @@ const (
 	OpcodeNetUDPReadFrom
 	OpcodeNetUDPWriteTo
 	OpcodeNetUDPPeerResolve
+	OpcodeNetWriteWaitSet
+	OpcodeNetReadPauseSet
 	// OpcodeFileClose, OpcodeFileSeek and OpcodeFileSync are the file
 	// functions that take and return only scalars.
 	OpcodeFileClose
@@ -329,9 +331,50 @@ const (
 	OpcodeCompilerCxAstPackageGlobalCountGet
 	OpcodeCompilerCxAstPackageGlobalNameGet
 	OpcodeCompilerCxCompilerAstRelease
+	// The commands of the host ABI in the order of their numbers. N instructions
+	// after a command of fixed size copy its fields, an OpcodeCallArg from A to C
+	// of the struct per input, then an OpcodeCallResult from A of the struct to C
+	// per output or error taken. One with bytes has a packed block at sp.
+	// The random command with M set is a rand opcode: M is the type of the
+	// number it writes at C, from the range A to B. An image file refuses it.
+	OpcodeHostAbiTestSumProduct
+	OpcodeHostAbiStringCreate
+	OpcodeHostAbiStringReferenceRemove
+	OpcodeHostAbiBufferCreate
+	OpcodeHostAbiBufferReferenceAdd
+	OpcodeHostAbiBufferReferenceRemove
+	OpcodeHostAbiBufferBytesWrite
+	OpcodeHostAbiBufferBytesRead
+	OpcodeHostAbiFileOpenRead
+	OpcodeHostAbiFileOpenWrite
+	OpcodeHostAbiFileOpenAppend
+	OpcodeHostAbiFileCreate
+	OpcodeHostAbiFileClose
+	OpcodeHostAbiFileBytesRead
+	OpcodeHostAbiFileBytesWrite
+	OpcodeHostAbiFileSizeRead
+	OpcodeHostAbiFileRemove
+	OpcodeHostAbiClockMonotonicNanosecondsRead
+	OpcodeHostAbiRandomI64Generate
+	OpcodeHostAbiClockWallNanosecondsRead
+	OpcodeHostAbiClockMonotonicNanosecondsWait
 	// OpcodeExtensionCall runs the vm form of the registered function InstrN on
 	// the block at sp, through the MachineExtensionCall of the host.
 	OpcodeExtensionCall
+	// OpcodeOldLoopOperatorRun runs the native operator of the atomic operator
+	// InstrN, expression InstrM of its function, on the handler of the old
+	// loop, through the MachineOldLoopOperatorRun of the host, with its
+	// operands in the frame at fp. Only a run in the process that compiled
+	// the program has one, so an image file refuses it.
+	OpcodeOldLoopOperatorRun
+	// OpcodeFunctionValueCall calls the function whose CXFunctionGid is the
+	// i64 at A, f(x) for a function value f (skycoin-cx#895), with its frame
+	// at sp. The OpcodeCallFrame before it zeroed the InstrN bytes of the
+	// inputs and outputs, and the call zeroes the rest of the frame. A value
+	// that names no function of the image stops with StopFunctionValueNil.
+	// Only a run in the process that compiled the program has one, so an
+	// image file refuses it.
+	OpcodeFunctionValueCall
 	// OpcodeBoolNot and the rest of the bool family read A and B and write C.
 	OpcodeBoolNot
 	OpcodeBoolAnd
@@ -729,6 +772,11 @@ func OpcodeCxir(op Opcode) bool {
 	return op >= OpcodeCxirFirst && op <= OpcodeCxirLast
 }
 
+// OpcodeHostAbi reports whether op is a command of the host ABI.
+func OpcodeHostAbi(op Opcode) bool {
+	return op >= OpcodeHostAbiFirst && op <= OpcodeHostAbiLast
+}
+
 // OpcodeCompiler reports whether op is an opcode of the compiler library.
 func OpcodeCompiler(op Opcode) bool {
 	return op >= OpcodeCompilerFirst && op <= OpcodeCompilerLast
@@ -737,6 +785,11 @@ func OpcodeCompiler(op Opcode) bool {
 // OpcodeStr reports whether op is a str opcode that allocates nothing.
 func OpcodeStr(op Opcode) bool {
 	return op >= OpcodeStrFirst && op <= OpcodeStrLast
+}
+
+// OpcodeClock reports whether op reads the clock of the host.
+func OpcodeClock(op Opcode) bool {
+	return op == OpcodeTimeUnixNano || op == OpcodeTimeUnixMilli
 }
 
 // OpcodeHost reports whether op reads the clock of the host or ends the run.
