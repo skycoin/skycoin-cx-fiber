@@ -52,6 +52,18 @@ const (
 	// StopProgramStopped is a run its host stopped through MachineStopRequested,
 	// seen at a backward jump. It prints nothing.
 	StopProgramStopped
+	// StopOldLoopOperatorFault is a runtime error an operator raised on the
+	// old loop through OpcodeOldLoopOperatorRun. The program holds its record.
+	StopOldLoopOperatorFault
+	// StopFunctionValueNil is f(x) for a function value f that names no
+	// function, as one never assigned (skycoin-cx#895).
+	StopFunctionValueNil
+	// StopHostAbiEnded is a command after which the host of the host ABI ended
+	// the program, as a replay does when the program differs from the record.
+	StopHostAbiEnded
+	// StopTimeWait is a wait for a time on the clock. MachineHostAbi has the rest
+	// of it. Resume waits for that rest, so a caller may also wait itself first.
+	StopTimeWait
 	// StopCount is one past the last Stop.
 	StopCount
 )

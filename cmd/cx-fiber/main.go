@@ -10,16 +10,16 @@ import (
 	"os"
 	"strings"
 
-	"github.com/skycoin/skycoin-cx/t0-cx-compiler-sourceargs"
+	"github.com/skycoin/skycoin-cx/t0-cx-core-output"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-runtime-hostpath"
-	"github.com/skycoin/skycoin-cx/t0-cx-runtime-output"
-	"github.com/skycoin/skycoin-cx/t10-cx-compiler-embedding"
+	"github.com/skycoin/skycoin-cx/t0-cx-host-sourceargs"
+	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-core-hostpath"
 	"github.com/skycoin/skycoin-cx/t3-cx-core-ast"
 	"github.com/skycoin/skycoin-cx/t4-cx-compiler-astbuild"
 	printer "github.com/skycoin/skycoin-cx/t4-cx-runtime-printer"
-	core "github.com/skycoin/skycoin-cx/t5-cx-runtime-core"
-	"github.com/skycoin/skycoin-cx/t9-cx-compiler-parsing"
+	"github.com/skycoin/skycoin-cx/t6-cx-command-programrun"
+	"github.com/skycoin/skycoin-cx/t6-cx-compiler-parsing"
+	"github.com/skycoin/skycoin-cx/t7-cx-command-embedding"
 
 	chain "github.com/skycoin/cx-chain/cx-chain.state"
 )
@@ -206,14 +206,14 @@ func chainCompile(sources []string) int {
 	if err != nil {
 		return chainFail(err.Error())
 	}
-	core.ExecutorMemoryLimitsClamp()
+	programrun.ExecutorMemoryLimitsClamp()
 	embedding.LibrariesPrepare()
 	astbuild.AST = embedding.ProgramNew()
 	astbuild.AST.ProgramLibrariesEnabled = embedding.LibrariesDefault()
 	mode, _ := output.ModeByName("batch")
 	astbuild.AST.ProgramOutputMode = mode
 	target := &astbuild.AST.CxIrState.CxIrStateCompileTarget
-	target.CompileTargetExecutor = core.ExecutorAuto
+	target.CompileTargetExecutor = programrun.ExecutorAuto
 	target.CompileTargetHostIndependent = true
 	target.CompileTargetSourcesClosed = true
 	embedding.CompilerStateReset(astbuild.AST)

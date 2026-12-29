@@ -11,13 +11,18 @@ import (
 	"unsafe"
 
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	"github.com/skycoin/skycoin-cx/t0-cx-library-cipherstate"
+	"github.com/skycoin/skycoin-cx/t1-cx-core-cipherstate"
+	hostabi "github.com/skycoin/skycoin-cx/t1-cx-core-hostabi"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 )
 
 // stopSlow hands an instruction from the loop to the slow path. It never
 // leaves the package.
 const stopSlow = StopCount
+
+// stopHostAbi hands a command or a clock opcode from the loop to hostAbiOpcodeRun,
+// past the slow path. It never leaves the package.
+const stopHostAbi = StopCount + 1
 
 // StopExitCodes is the process exit code of each Stop, the code the old loop
 // exits with for the same failure. Read only.
@@ -39,6 +44,10 @@ var StopExitCodes = [StopCount]int32{
 	StopStrParseInvalid:          valuetypes.CXRuntimeError,
 	StopProgramExit:              valuetypes.CXSuccess,
 	StopProgramStopped:           valuetypes.CXRuntimeStopped,
+	StopOldLoopOperatorFault:     valuetypes.CXRuntimeError,
+	StopFunctionValueNil:         valuetypes.CXRuntimeError,
+	StopHostAbiEnded:             valuetypes.CXRuntimeError,
+	StopTimeWait:                 valuetypes.CXSuccess,
 }
 
 // StopDescriptions is what vm prints after the error string for each error
@@ -55,11 +64,14 @@ var StopDescriptions = [StopCount]StopDescriptionText{
 	StopNetReplayRecordMismatch:  "the net replay record has no such update, or one of its entries names a socket the program did not open",
 	StopHeapExhausted:            "out of memory",
 	StopStrParseInvalid:          StopDescriptionText(strconv.Itoa(valuetypes.CXRuntimeError)),
+	// The text of ast.RuntimeFunctionValueNil, which the old loop prints.
+	StopFunctionValueNil: "runtime error: call of a nil function value",
+	StopHostAbiEnded:     StopDescriptionText(hostabi.CommandHostEnded{}.Error()),
 }
 
 // Resumable reports whether the caller may Resume after stop.
 func Resumable(stop Stop) bool {
-	return stop == StopOutputFull || stop == StopTestFailed || stop == StopOutputFlush
+	return stop == StopOutputFull || stop == StopTestFailed || stop == StopOutputFlush || stop == StopTimeWait
 }
 
 // The build fails here when Frame is not three uint32, 12 bytes (#418).

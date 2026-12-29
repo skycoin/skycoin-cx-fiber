@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/skycoin/skycoin-cx/t0-cx-library-terminal"
 	objmodel "github.com/skycoin/skycoin-cx/t1-cx-core-objmodel"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
@@ -117,7 +116,7 @@ func (cxprogram *CXProgram) CXProgramFunctionSlotLive(index int) *CXFunction {
 // CXProgramFunctionSlotGid returns the Gid of the live function in slot
 // index, the slot the lowered image and the vm number functions by.
 func (cxprogram *CXProgram) CXProgramFunctionSlotGid(index uint32) CXFunctionGid {
-	return CXFunctionGid(objmodel.GidCompose(CXFunctionGidTypeTag, cxprogram.CxIrState.CXFunctionMng.CXFunctionMngGenerations[index], index))
+	return CXFunctionGid(objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXFunctionGidTypeTag, cxprogram.CxIrState.CXFunctionMng.CXFunctionMngGenerations[index], index))
 }
 
 // CXProgramFunctionGid returns the Gid of fn, a live function of the program.
@@ -157,6 +156,11 @@ func nativeArgCopy(arg *CXArgument) *CXArgument {
 func (cxprogram *CXProgram) NativeFunctionInArrayAdd(fn *CXNativeFunction) CXFunctionGid {
 	if fn.Opcode == opcodetable.OpLibraryCall {
 		cxprogram.ProgramLibrariesUsed[fn.LibraryCode] = true
+	} else if fn.Opcode >= ExtensionFunctionCodeFirst {
+		cxprogram.ProgramExtensionFunctionUsed = true
+		if function := ExtensionFunctionOf(fn.Opcode); function == nil || !function.ExtensionFunctionProgramsConcurrent {
+			cxprogram.ProgramExtensionTurnNeeded = true
+		}
 	} else if library := opcodetable.OpcodeLibraryOf(fn.Opcode); library != 0 {
 		cxprogram.ProgramLibrariesUsed[library] = true
 	}
@@ -222,7 +226,7 @@ func (cxprogram *CXProgram) StructFromArrayGet(index CXStructIndex) *CXStruct {
 	}
 
 	if int(index) > (len(cxprogram.CXStructs) - 1) {
-		panic(CXProgramLookupError{CXProgramLookupErrorCodeStructIndex, int(index)})
+		cxprogram.RunInvariantErrorReport(CXProgramLookupError{CXProgramLookupErrorCodeStructIndex, int(index)})
 	}
 
 	// OBJMODEL: state.CXStructMng.CXStructGet(gid), phase 5 #337.
@@ -241,7 +245,7 @@ func (cxprogram *CXProgram) CXLineGet(index int) (*CXLine, error) {
 		return nil, CXProgramLookupError{CXProgramLookupErrorCodeLineIndex, index}
 	}
 
-	gid := objmodel.GidCompose(CXLineGidTypeTag, lineMng.CXLineMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXLineGidTypeTag, lineMng.CXLineMngGenerations[index], uint32(index))
 	return lineMng.CXLineGet(CXLineGid(gid)), nil
 }
 
@@ -251,7 +255,7 @@ func (cxprogram *CXProgram) CXLineGet(index int) (*CXLine, error) {
 func (cxprogram *CXProgram) CXArgGet(index CXArgumentIndex) *CXArgument {
 	argumentMng := &cxprogram.CxIrState.CXArgumentMng
 	if index < 0 || int(index) >= int(argumentMng.CXArgumentMngNext) {
-		panic(CXProgramLookupError{CXProgramLookupErrorCodeArgumentIndex, int(index)})
+		cxprogram.RunInvariantErrorReport(CXProgramLookupError{CXProgramLookupErrorCodeArgumentIndex, int(index)})
 	}
 
 	// A Gid made from the slot's own generation can only fail on liveness,
@@ -259,7 +263,7 @@ func (cxprogram *CXProgram) CXArgGet(index CXArgumentIndex) *CXArgument {
 	if live := argumentMng.CXArgumentMngLive; uint64(index) < uint64(len(live)) && live[index] {
 		return argumentMng.CXArgumentMngSlot(uint32(index))
 	}
-	gid := objmodel.GidCompose(CXArgumentGidTypeTag, argumentMng.CXArgumentMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXArgumentGidTypeTag, argumentMng.CXArgumentMngGenerations[index], uint32(index))
 	return argumentMng.CXArgumentGet(CXArgumentGid(gid))
 }
 
@@ -330,7 +334,7 @@ func (cxprogram *CXProgram) CXTypeSignatureFromArrayGet(index CXTypeSignatureInd
 
 	typeSignatureMng := &cxprogram.CxIrState.CXTypeSignatureMng
 	if index < 0 || int(index) >= int(typeSignatureMng.CXTypeSignatureMngNext) {
-		panic(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureIndex, int(index)})
+		cxprogram.RunInvariantErrorReport(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureIndex, int(index)})
 	}
 
 	// A Gid made from the slot's own generation can only fail on liveness,
@@ -338,7 +342,7 @@ func (cxprogram *CXProgram) CXTypeSignatureFromArrayGet(index CXTypeSignatureInd
 	if live := typeSignatureMng.CXTypeSignatureMngLive; uint64(index) < uint64(len(live)) && live[index] {
 		return typeSignatureMng.CXTypeSignatureMngSlot(uint32(index))
 	}
-	gid := objmodel.GidCompose(CXTypeSignatureGidTypeTag, typeSignatureMng.CXTypeSignatureMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXTypeSignatureGidTypeTag, typeSignatureMng.CXTypeSignatureMngGenerations[index], uint32(index))
 	return typeSignatureMng.CXTypeSignatureGet(CXTypeSignatureGid(gid))
 }
 
@@ -357,10 +361,10 @@ func (cxprogram *CXProgram) CXTypeSignatureArrayFromArrayGet(index int) *CXTypeS
 
 	typeSignatureArrayMng := &cxprogram.CxIrState.CXTypeSignatureArrayMng
 	if index < 0 || index >= int(typeSignatureArrayMng.CXTypeSignatureArrayMngNext) {
-		panic(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureArrayIndex, index})
+		cxprogram.RunInvariantErrorReport(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureArrayIndex, index})
 	}
 
-	gid := objmodel.GidCompose(CXTypeSignatureArrayGidTypeTag, typeSignatureArrayMng.CXTypeSignatureArrayMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXTypeSignatureArrayGidTypeTag, typeSignatureArrayMng.CXTypeSignatureArrayMngGenerations[index], uint32(index))
 	return typeSignatureArrayMng.CXTypeSignatureArrayGet(CXTypeSignatureArrayGid(gid))
 }
 
@@ -379,10 +383,10 @@ func (cxprogram *CXProgram) CXTypeSignatureStructFromArrayGet(index int) *CXType
 
 	typeSignatureStructMng := &cxprogram.CxIrState.CXTypeSignatureStructMng
 	if index < 0 || index >= int(typeSignatureStructMng.CXTypeSignatureStructMngNext) {
-		panic(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureStructIndex, index})
+		cxprogram.RunInvariantErrorReport(CXProgramLookupError{CXProgramLookupErrorCodeTypeSignatureStructIndex, index})
 	}
 
-	gid := objmodel.GidCompose(CXTypeSignatureStructGidTypeTag, typeSignatureStructMng.CXTypeSignatureStructMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXTypeSignatureStructGidTypeTag, typeSignatureStructMng.CXTypeSignatureStructMngGenerations[index], uint32(index))
 	return typeSignatureStructMng.CXTypeSignatureStructGet(CXTypeSignatureStructGid(gid))
 }
 
@@ -423,7 +427,7 @@ func (cxprogram *CXProgram) CXArgInArrayAdd(cxArg *CXArgument) CXArgumentIndex {
 // CXArgumentMng, the counterpart of CXArgGet.
 func (cxprogram *CXProgram) CXArgRelease(index CXArgumentIndex) {
 	argumentMng := &cxprogram.CxIrState.CXArgumentMng
-	gid := objmodel.GidCompose(CXArgumentGidTypeTag, argumentMng.CXArgumentMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXArgumentGidTypeTag, argumentMng.CXArgumentMngGenerations[index], uint32(index))
 	argumentMng.CXArgumentRelease(CXArgumentGid(gid))
 }
 
@@ -468,7 +472,7 @@ func (cxprogram *CXProgram) CXArgUnlessNamedRelease(cxArg *CXArgument, typeSigId
 // CXTypeSignatureFromArrayGet.
 func (cxprogram *CXProgram) CXTypeSignatureRelease(index CXTypeSignatureIndex) {
 	typeSignatureMng := &cxprogram.CxIrState.CXTypeSignatureMng
-	gid := objmodel.GidCompose(CXTypeSignatureGidTypeTag, typeSignatureMng.CXTypeSignatureMngGenerations[index], uint32(index))
+	gid := objmodel.GidCompose(&cxprogram.CxIrState.CxIrStateRunInvariant, CXTypeSignatureGidTypeTag, typeSignatureMng.CXTypeSignatureMngGenerations[index], uint32(index))
 	typeSignatureMng.CXTypeSignatureRelease(CXTypeSignatureGid(gid))
 }
 
@@ -786,7 +790,7 @@ func (cxprogram *CXProgram) ProgramPrint() {
 // ProgramStdinInit makes reader the input of read() and of the terminal
 // library for the rest of the run, one buffered reader for both.
 func (prgrm *CXProgram) ProgramStdinInit(reader io.Reader) {
-	prgrm.ProgramStdin = terminal.InputSet(reader)
+	prgrm.ProgramStdin = prgrm.ProgramTerminal.InputSet(reader)
 }
 
 // CXProgramFunctionLiveSlots returns which slots of the program's

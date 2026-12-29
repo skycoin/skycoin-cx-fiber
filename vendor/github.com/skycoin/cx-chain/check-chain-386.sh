@@ -9,7 +9,7 @@ trap 'rm -rf "$dir"' EXIT
 examples=cx-chain.examples
 "$1" spec >"$dir/spec"
 "$1" key | awk '/^secret_key/ { print $2 }' >"$dir/secret"
-for program in counter genetic slices contract bank; do
+for program in counter genetic slices contract bank views number; do
 	source="$examples/$program.cx"
 	if [ -d "$examples/$program" ]; then
 		source="$examples/$program"

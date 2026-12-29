@@ -5,8 +5,9 @@ import (
 	"encoding/binary"
 	"sort"
 
+	gidtag "github.com/skycoin/skycoin-cx/t0-cx-core-gidtag"
+	"github.com/skycoin/skycoin-cx/t0-cx-core-output"
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
-	"github.com/skycoin/skycoin-cx/t0-cx-runtime-output"
 	objmodel "github.com/skycoin/skycoin-cx/t1-cx-core-objmodel"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
@@ -76,6 +77,9 @@ func Deserialize(b []byte, codec SerializeCodec) (*CXProgram, error) {
 	deserializeCallStack(prgrm, &decoder, calls)
 	if decoder.serializeDecoderError == nil {
 		deserializeReferencesCheck(prgrm, &decoder)
+	}
+	if decoder.serializeDecoderError == nil {
+		deserializeHeapCheck(prgrm, &decoder)
 	}
 	if decoder.serializeDecoderError != nil {
 		return nil, decoder.serializeDecoderError
@@ -326,8 +330,13 @@ func deserializeMng[Element any](decoder *serializeDecoder, subject serializeNam
 	slots.serializeMngSlotsLive = make([]bool, capacity)
 	live := uint64(0)
 	for index := uint64(0); index < next && decoder.serializeDecoderError == nil; index++ {
-		slots.serializeMngSlotsGenerations[index] = decoder.serializeDecoderUint32()
+		generation := decoder.serializeDecoderUint32()
+		slots.serializeMngSlotsGenerations[index] = generation
 		if decoder.serializeDecoderBool() {
+			if generation < objmodel.GidGenerationFirst || generation >= objmodel.GidGenerationLast {
+				decoder.serializeDecoderFailNamed(serializeFailureMngGeneration, subject, index, generation)
+				return nil, slots
+			}
 			slots.serializeMngSlotsLive[index] = true
 			live++
 			objectDecode(&objects[index])
@@ -482,7 +491,7 @@ func serializeStrings(prgrm *CXProgram, encoder *serializeEncoder) {
 	pool := &state.StringPool
 	encoder.serializeEncoderUint(uint64(pool.StringPoolLen()))
 	for slot := 0; slot < pool.StringPoolLen(); slot++ {
-		gid := stringpool.StringGid(objmodel.GidCompose(stringpool.StringGidTypeTag, objmodel.GidGenerationFirst, uint32(slot)))
+		gid := stringpool.StringGid(gidtag.GidOfSlot(uint8(stringpool.StringGidTypeTag), objmodel.GidGenerationFirst, uint32(slot)))
 		encoder.serializeEncoderByteSlice(pool.StringPoolBytes(gid))
 	}
 	encoder.serializeEncoderBool(pool.StringPoolFrozen)
@@ -551,12 +560,17 @@ func deserializeStringGid(decoder *serializeDecoder, pool *stringpool.StringPool
 	if gid == int64(stringpool.StringGidNil) {
 		return stringpool.StringGidNil
 	}
-	if objmodel.GidTypeTag(gid) != stringpool.StringGidTypeTag || objmodel.GidGeneration(gid) != objmodel.GidGenerationFirst ||
-		uint64(objmodel.GidIndex(gid)) >= uint64(pool.StringPoolLen()) {
+	if !serializeStringGidValid(pool, gid) {
 		decoder.serializeDecoderFailWith(serializeFailureStringGid, gid)
 		return stringpool.StringGidNil
 	}
 	return stringpool.StringGid(gid)
+}
+
+// serializeStringGidValid is true when gid names a string of pool.
+func serializeStringGidValid(pool *stringpool.StringPool, gid int64) bool {
+	return objmodel.GidTypeTag(gid) == stringpool.StringGidTypeTag && objmodel.GidGeneration(gid) == objmodel.GidGenerationFirst &&
+		uint64(objmodel.GidIndex(gid)) < uint64(pool.StringPoolLen())
 }
 
 // ----------------------------------------------------------------
@@ -750,7 +764,7 @@ func deserializeFunctions(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	prgrm.CxIrState.CXFunctionMng = CXFunctionMng{
 		objects, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 }
 
@@ -899,7 +913,7 @@ func deserializeExpressions(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	prgrm.CxIrState.CXLineMng = CXLineMng{
 		objects, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 }
 
@@ -997,7 +1011,7 @@ func deserializeArguments(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	prgrm.CxIrState.CXArgumentMng = CXArgumentMng{
 		arguments, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 	debug, slots := deserializeMng(decoder, serializeNameCXArgumentDebugMng, func(details *CXArgumentDebug) {
 		details.FileName = SourceFileGid(decoder.serializeDecoderInt())
@@ -1009,7 +1023,7 @@ func deserializeArguments(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	prgrm.CxIrState.CXArgumentDebugMng = CXArgumentDebugMng{
 		debug, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 }
 
@@ -1086,7 +1100,7 @@ func deserializeTypeSignatures(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	state.CXTypeSignatureMng = CXTypeSignatureMng{
 		signatures, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 	arrays, slots := deserializeMng(decoder, serializeNameCXTypeSignatureArrayMng, func(array *CXTypeSignatureArray) {
 		array.Meta = decoder.serializeDecoderIntValue()
@@ -1103,7 +1117,7 @@ func deserializeTypeSignatures(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	state.CXTypeSignatureArrayMng = CXTypeSignatureArrayMng{
 		arrays, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 	structs, slots := deserializeMng(decoder, serializeNameCXTypeSignatureStructMng, func(signature *CXTypeSignatureStruct) {
 		if elementCount := decoder.serializeDecoderLength(1); elementCount >= 0 {
@@ -1119,7 +1133,7 @@ func deserializeTypeSignatures(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	state.CXTypeSignatureStructMng = CXTypeSignatureStructMng{
 		structs, nil, 0, slots.serializeMngSlotsGenerations, slots.serializeMngSlotsLive, slots.serializeMngSlotsFree,
-		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable,
+		slots.serializeMngSlotsNext, slots.serializeMngSlotsRetired, slots.serializeMngSlotsLiveCount, slots.serializeMngSlotsGrowable, &prgrm.CxIrState.CxIrStateRunInvariant,
 	}
 }
 
@@ -1162,7 +1176,10 @@ func deserializeMemory(prgrm *CXProgram, decoder *serializeDecoder) {
 	}
 	first := decoder.serializeDecoderUint()
 	stored := decoder.serializeDecoderByteSlice()
-	if decoder.serializeDecoderError == nil && (first > memorySizeBytes || uint64(len(stored)) > memorySizeBytes-first) {
+	if decoder.serializeDecoderError != nil {
+		return
+	}
+	if first > memorySizeBytes || uint64(len(stored)) > memorySizeBytes-first {
 		decoder.serializeDecoderFailWith(serializeFailureMemoryFit, len(stored), first, memorySizeBytes)
 		return
 	}

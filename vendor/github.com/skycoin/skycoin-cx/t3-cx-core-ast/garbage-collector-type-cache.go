@@ -3,7 +3,7 @@ package ast
 import (
 	"github.com/skycoin/skycoin-cx/t0-cx-core-valuetypes"
 	"github.com/skycoin/skycoin-cx/t1-cx-core-opcodetable"
-	gc "github.com/skycoin/skycoin-cx/t2-cx-runtime-gc"
+	gc "github.com/skycoin/skycoin-cx/t2-cx-core-gc"
 )
 
 // gcTypeCache returns the GCTypeCache of prgrm.
@@ -97,10 +97,10 @@ func GCTypeOf(prgrm *CXProgram, specs []int, typ valuetypes.Code, strct *CXStruc
 		if len(lengths) > gcArrayCount(inner) {
 			lengths = lengths[1:]
 		}
+		// The element size of a slice without references is for the heap
+		// check of a loaded program, see deserializeHeapCheck.
 		slice := &gc.Type{TypeKind: gc.KindSlice, TypeElement: GCTypeOf(prgrm, inner, typ, strct, lengths)}
-		if slice.TypeElement != nil {
-			slice.TypeElementSizeBytes = gcValueSize(prgrm, inner, typ, strct, lengths)
-		}
+		slice.TypeElementSizeBytes = gcValueSize(prgrm, inner, typ, strct, lengths)
 		return gcTypeAdd(prgrm, slice)
 	case opcodetable.DeclarationArray:
 		if len(lengths) == 0 || lengths[0] == 0 {
@@ -192,7 +192,7 @@ func gcGlobalRoots(prgrm *CXProgram) []gc.Root {
 	for _, pkgIdx := range prgrm.Packages {
 		pkg, err := prgrm.PackageFromArrayGet(pkgIdx)
 		if err != nil {
-			panic(err)
+			prgrm.RunInvariantErrorReport(err)
 		}
 		count += len(pkg.Globals.Fields)
 	}
@@ -203,7 +203,7 @@ func gcGlobalRoots(prgrm *CXProgram) []gc.Root {
 	for _, pkgIdx := range prgrm.Packages {
 		pkg, err := prgrm.PackageFromArrayGet(pkgIdx)
 		if err != nil {
-			panic(err)
+			prgrm.RunInvariantErrorReport(err)
 		}
 		for _, glblFldIdx := range pkg.Globals.Fields {
 			sig := prgrm.CXTypeSignatureFromArrayGet(glblFldIdx)

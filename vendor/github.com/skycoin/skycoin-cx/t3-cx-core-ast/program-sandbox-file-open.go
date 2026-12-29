@@ -1,9 +1,12 @@
+// VIOLATION HOST-088: F, opens textures and sounds beside the command layer, so no record holds them.
+// cx-host-abi.file_open-read replaces it.
+
 package ast
 
 import (
-	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-library-filetable"
-	sandbox "github.com/skycoin/skycoin-cx/t0-cx-library-driver/t1-cx-runtime-sandbox"
-	hostcommand "github.com/skycoin/skycoin-cx/t0-cx-runtime-hostcommand"
+	hostcommand "github.com/skycoin/skycoin-cx/t0-cx-core-hostcommand"
+	"github.com/skycoin/skycoin-cx/t0-cx-library-driver/t0-cx-core-filetable"
+	sandbox "github.com/skycoin/skycoin-cx/t0-cx-library-driver/t1-cx-core-sandbox"
 	stringpool "github.com/skycoin/skycoin-cx/t2-cx-core-stringpool"
 )
 
@@ -17,7 +20,7 @@ func ProgramStringBytesRead(prgrm *CXProgram, cxValue *CXValue) []byte {
 // interns it cleaned in pool, the pool of the library that calls, see #433
 // and D139 on #412. The Path views the pool bytes of the Gid.
 func ProgramFileSystemPathRead(prgrm *CXProgram, cxValue *CXValue, pool *stringpool.StringPool) (sandbox.Path, stringpool.StringGid, *sandbox.FileError) {
-	cleaned, fileError := sandbox.PathClean(pool.StringPoolArenaFree(), ProgramStringBytesRead(prgrm, cxValue))
+	cleaned, fileError := sandbox.PathCleanLogged(pool.StringPoolArenaFree(), ProgramStringBytesRead(prgrm, cxValue), prgrm.ProgramFileLogOf())
 	if fileError != nil {
 		return sandbox.Path{}, stringpool.StringGidNil, fileError
 	}
@@ -32,7 +35,7 @@ func (prgrm *CXProgram) ProgramHostProviderOf() hostcommand.Provider {
 	if prgrm.ProgramHostProvider != nil {
 		return prgrm.ProgramHostProvider
 	}
-	prgrm.programFileProvider.FileSystemProviderFileSystem = prgrm.ProgramFileSystem
+	prgrm.programFileProviderPrepare()
 	return &prgrm.programFileProvider
 }
 
